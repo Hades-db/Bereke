@@ -1,0 +1,107 @@
+from datetime import datetime, date, timezone
+from sqlalchemy import String, Integer, Float, Boolean, DateTime, Date, ForeignKey, JSON
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from .db import Base
+
+
+def utcnow():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+now = utcnow
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    role: Mapped[str] = mapped_column(String(10), default="client")  # client | admin
+    credit_limit: Mapped[int] = mapped_column(Integer, default=150000)
+    kyc_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    kyc_selfie: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    card: Mapped[str] = mapped_column(String(60), default="Элкарт •••• 4821")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+    token: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Otp(Base):
+    __tablename__ = "otps"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    phone: Mapped[str] = mapped_column(String(20), index=True)
+    purpose: Mapped[str] = mapped_column(String(40))
+    code: Mapped[str] = mapped_column(String(8))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Product(Base):
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    brand: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(80))
+    price: Mapped[int] = mapped_column(Integer)
+    color_name: Mapped[str] = mapped_column(String(40))
+    color_hex: Mapped[str] = mapped_column(String(9))
+    storages: Mapped[list] = mapped_column(JSON)
+    popular: Mapped[int] = mapped_column(Integer, default=5)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Application(Base):
+    __tablename__ = "applications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[str] = mapped_column(String(20), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    device: Mapped[str] = mapped_column(String(120))
+    storage: Mapped[str] = mapped_column(String(20))
+    price: Mapped[int] = mapped_column(Integer)
+    months: Mapped[int] = mapped_column(Integer)
+    down_pct: Mapped[int] = mapped_column(Integer)
+    down_amount: Mapped[int] = mapped_column(Integer)
+    monthly: Mapped[float] = mapped_column(Float)
+    overpayment: Mapped[float] = mapped_column(Float)
+    total: Mapped[float] = mapped_column(Float)
+    employer: Mapped[str] = mapped_column(String(200), default="")
+    income: Mapped[int] = mapped_column(Integer, default=0)
+    contact: Mapped[str] = mapped_column(String(200), default="")
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    score_note: Mapped[str] = mapped_column(String(255), default="")
+    # new | review | approved | rejected | signed
+    status: Mapped[str] = mapped_column(String(12), default="new")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    user: Mapped[User] = relationship()
+    installment: Mapped["Installment | None"] = relationship(back_populates="application", uselist=False)
+
+
+class Installment(Base):
+    __tablename__ = "installments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(12), default="active")  # active | closed
+    auto_pay: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    application: Mapped[Application] = relationship(back_populates="installment")
+    payments: Mapped[list["Payment"]] = relationship(
+        back_populates="installment", order_by="Payment.number", cascade="all, delete-orphan"
+    )
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    installment_id: Mapped[int] = mapped_column(ForeignKey("installments.id"))
+    number: Mapped[int] = mapped_column(Integer)
+    due_date: Mapped[date] = mapped_column(Date)
+    amount: Mapped[int] = mapped_column(Integer)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    installment: Mapped[Installment] = relationship(back_populates="payments")

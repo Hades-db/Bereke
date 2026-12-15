@@ -46,3 +46,29 @@ bereke/
 ├── LICENSE          # Proprietary license (All Rights Reserved)
 └── README.md        # Project documentation
 ```
+
+
+---
+
+## 🚀 MVP (запуск локально)
+
+Рабочий MVP: FastAPI + SQLite (через `DATABASE_URL` переключается на PostgreSQL), веб-клиент (мобильный вид) и CRM-админка.
+Сейчас фактическая структура: `backend/` (API + бизнес-логика + тесты) и `web/` (клиент `index.html` и CRM `admin.html`); Flutter-приложение и Next.js-админка из плана — следующий этап.
+
+```bash
+cd backend
+pip install -r requirements.txt
+python -m uvicorn app.main:app --reload
+```
+
+- Клиент: http://localhost:8000/ — вход по SMS (в dev-режиме код возвращается API и подставляется сам)
+- CRM: http://localhost:8000/admin — демо-сотрудник `+996 555 000 000`
+- Swagger: http://localhost:8000/docs
+- Тесты: `cd backend && python -m pytest`
+
+**Реализовано:** OTP-вход, каталог с поиском/фильтрами, калькулятор (3/6/12/24 мес, взнос до 50%, наценка 12% на 24 мес),
+KYC-загрузка (фото ID + селфи), анкета, правило-скоринг (одобрить / ручная проверка / отказ), подписание по SMS,
+график платежей, платёж / досрочное погашение / автоплатёж, CRM: модерация заявок, каталог, лимиты клиентов, NPL.
+
+**Заглушки (нужны для продакшена):** реальная отправка SMS (Nikita.kg/SMSPro.kg) — `create_otp`; списание с карты (PayBox/Элкарт) — `pay_one`;
+хранение KYC в MinIO/S3 и шифрование (сейчас — локальная папка `uploads/`); Alembic-миграции; Redis/Celery для напоминаний; `BEREKE_DEV=0` отключает выдачу dev-кодов.

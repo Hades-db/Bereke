@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bereke — рассрочка на смартфоны</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>@media (max-width:480px){body{padding:0}.phone-frame{width:100vw;height:100vh;border-radius:0;box-shadow:none}.status-bar{display:none}}</style>
+</head>
+<body>
+<div class="phone-frame">
+  <div class="status-bar"><span>09:41</span><div class="notch"></div><span>5G 100%</span></div>
+  <div class="app-header">
+    <div class="brand-row" onclick="goTab('catalog')" style="cursor:pointer">
+      <svg width="28" height="28" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="16" fill="#146C43"/><path d="M32 14C26 22 25 30 32 38C39 30 38 22 32 14Z" fill="#D97706"/><path d="M15 32C15 43 23 49 31 49C31 39 24 33 15 32Z" fill="#fff"/><path d="M49 32C49 43 41 49 33 49C33 39 40 33 49 32Z" fill="#fff"/></svg>
+      <span class="brand-name">Bereke</span>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" onclick="openSheet('notifSheet')">🔔<span class="badge-dot" id="notifDot"></span></button>
+      <button class="icon-btn" onclick="openSheet('chatSheet')">💬</button>
+    </div>
+  </div>
+  <div class="screen-body" id="screen"></div>
+  <div class="tab-bar" id="tabBar">
+    <button class="tab-item active" data-tab="catalog" onclick="goTab('catalog')"><span class="tab-icon">📱</span><span>Каталог</span></button>
+    <button class="tab-item" data-tab="cart" onclick="goTab('cart')"><span class="tab-icon">🛒</span><span id="cartLabel">Заявка</span></button>
+    <button class="tab-item" data-tab="payments" onclick="goTab('payments')"><span class="tab-icon">📅</span><span>Платежи</span></button>
+    <button class="tab-item" data-tab="profile" onclick="goTab('profile')"><span class="tab-icon">👤</span><span>Профиль</span></button>
+  </div>
+  <div class="sheet-overlay" id="notifSheet" onclick="if(event.target.id==='notifSheet')closeSheet('notifSheet')"><div class="sheet">
+    <div class="sheet-head"><h3>Уведомления</h3><button class="btn btn-outline btn-sm" onclick="closeSheet('notifSheet')">Закрыть</button></div>
+    <div id="notifList"></div>
+  </div></div>
+  <div class="sheet-overlay" id="chatSheet" onclick="if(event.target.id==='chatSheet')closeSheet('chatSheet')"><div class="sheet">
+    <div class="sheet-head"><h3>Поддержка Bereke</h3><button class="btn btn-outline btn-sm" onclick="closeSheet('chatSheet')">Закрыть</button></div>
+    <div id="chatHistory" style="margin-bottom:12px;max-height:260px;overflow-y:auto"><div class="chat-msg chat-bot">Саламатсызбы! Подсказать по условиям рассрочки, документам или досрочному погашению?</div></div>
+    <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+      <button class="chip" onclick="chat('Какие нужны документы?')">Документы для KYC</button>
+      <button class="chip" onclick="chat('Как погасить досрочно?')">Досрочное погашение</button>
+    </div>
+    <div style="display:flex;gap:8px"><input class="input" id="chatInput" placeholder="Напишите вопрос..." onkeydown="if(event.key==='Enter')chat()"><button class="btn btn-primary btn-sm" onclick="chat()">➤</button></div>
+  </div></div>
+</div>
+<script src="/static/api.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
