@@ -45,7 +45,8 @@ def product_colors(p: Product) -> list[dict]:
 
 def product_out(p: Product) -> dict:
     return {
-        "id": p.id, "brand": p.brand, "name": p.name, "price": p.price,
+        "id": p.id, "category": p.category, "brand": p.brand, "name": p.name, "price": p.price,
+        "option_label": p.option_label, "option_step": p.option_step,
         "color_name": p.color_name, "color_hex": p.color_hex, "colors": product_colors(p),
         "storages": p.storages, "popular": p.popular, "active": p.active,
     }
@@ -226,10 +227,26 @@ async def upload_kyc(kind: str, file: UploadFile = File(...), user: User = Depen
 
 
 # ---------- catalog ----------
+CATEGORIES = [
+    ("phones", "Смартфоны"), ("laptops", "Ноутбуки"), ("tablets", "Планшеты"), ("tv", "Телевизоры"),
+    ("audio", "Наушники и аудио"), ("watches", "Умные часы"), ("appliances", "Бытовая техника"), ("gaming", "Игровые консоли"),
+]
+CATEGORY_IDS = {c for c, _ in CATEGORIES}
+
+
+@app.get("/api/categories")
+def categories(db: DB = Depends(get_db)):
+    counts = dict(db.execute(select(Product.category, func.count()).where(Product.active == True)  # noqa: E712
+                             .group_by(Product.category)).all())
+    return [{"id": c, "name": n, "count": counts.get(c, 0)} for c, n in CATEGORIES]
+
+
 @app.get("/api/products")
-def products(db: DB = Depends(get_db)):
-    rows = db.scalars(select(Product).where(Product.active == True).order_by(Product.popular.desc()))  # noqa: E712
-    return [product_out(p) for p in rows]
+def products(category: str | None = None, db: DB = Depends(get_db)):
+    q = select(Product).where(Product.active == True).order_by(Product.popular.desc())  # noqa: E712
+    if category:
+        q = q.where(Product.category == category)
+    return [product_out(p) for p in db.scalars(q)]
 
 
 class CalcIn(BaseModel):
@@ -246,7 +263,7 @@ def calc(body: CalcIn, db: DB = Depends(get_db)):
     if not p or not p.active or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
     try:
-        return services.calc(services.final_price(p.price, p.storages, body.storage), body.months, body.down_pct)
+        return services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step), body.months, body.down_pct)
     except ValueError as e:
         raise HTTPException(422, str(e))
 
@@ -268,7 +285,7 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
     if not p or not p.active or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
     try:
-        c = services.calc(services.final_price(p.price, p.storages, body.storage), body.months, body.down_pct)
+        c = services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step), body.months, body.down_pct)
     except ValueError as e:
         raise HTTPException(422, str(e))
     colors = [c["name"] for c in product_colors(p)]
@@ -427,6 +444,9 @@ class ColorIn(BaseModel):
 
 
 class ProductIn(BaseModel):
+    category: str = "phones"
+    option_label: str = Field(default="Память", max_length=30)
+    option_step: int = Field(default=10000, ge=0)
     brand: str = Field(min_length=1, max_length=40)
     name: str = Field(min_length=1, max_length=80)
     price: int = Field(gt=0)
@@ -445,6 +465,8 @@ def admin_products(_: User = Depends(admin_user), db: DB = Depends(get_db)):
 
 @app.post("/api/admin/products")
 def admin_add_product(body: ProductIn, _: User = Depends(admin_user), db: DB = Depends(get_db)):
+    if body.category not in CATEGORY_IDS:
+        raise HTTPException(422, "Неизвестная категория")
     p = Product(**body.model_dump())
     db.add(p)
     db.commit()
@@ -483,27 +505,65 @@ def admin_set_limit(uid: int, body: LimitIn, _: User = Depends(admin_user), db: 
 
 
 # ---------- seed & static ----------
-SEED_PRODUCTS = [  # brand, name, price, storages, popularity, colors
-    ("Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], 10,
+# category, brand, name, base price, variants, variant label, price step per variant, popularity, colours
+SEED_PRODUCTS = [
+    ("phones", "Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], "Память", 10000, 10,
      [("Desert Titanium", "#C8A68A"), ("Natural Titanium", "#BDB6AA"), ("Black Titanium", "#3B3B3D")]),
-    ("Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], 9,
+    ("phones", "Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 10000, 9,
      [("Black", "#2E3035"), ("Blue", "#D5DEE6"), ("Pink", "#F2D9DA")]),
-    ("Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], 8,
+    ("phones", "Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], "Память", 10000, 8,
      [("Titanium Gray", "#7E7D79"), ("Titanium Black", "#2F3033"), ("Titanium Violet", "#4F4A5C")]),
-    ("Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], 7,
+    ("phones", "Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], "Память", 5000, 7,
      [("Awesome Navy", "#2B3445"), ("Awesome Lilac", "#CDBFE0"), ("Awesome Iceblue", "#C7DDEA")]),
-    ("Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], 6,
+    ("phones", "Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], "Память", 8000, 6,
      [("Titan Blue", "#3E5A7A"), ("Titan Black", "#2B2B2D"), ("Titan Gray", "#9A9C9E")]),
-    ("Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], 8,
+    ("phones", "Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], "Память", 5000, 8,
      [("Moonlight White", "#EEECE8"), ("Midnight Black", "#232427"), ("Aurora Purple", "#9C86C7")]),
+    ("laptops", "Apple", "MacBook Air 13 M3", 109900, ["8/256 ГБ", "16/512 ГБ", "24/1 ТБ"], "Конфигурация", 25000, 9,
+     [("Midnight", "#2E3642"), ("Starlight", "#E3DCD0"), ("Space Gray", "#7D7E80")]),
+    ("laptops", "ASUS", "Vivobook 15 OLED", 52900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 7000, 7,
+     [("Quiet Blue", "#3A4A66"), ("Cool Silver", "#C9CCCF")]),
+    ("laptops", "Lenovo", "IdeaPad Slim 5", 64900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 8000, 6,
+     [("Cloud Grey", "#8E9196"), ("Abyss Blue", "#2D3B55")]),
+    ("tablets", "Apple", "iPad Air 11 M2", 69900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 12000, 8,
+     [("Space Gray", "#6E6F72"), ("Blue", "#9DB3C9"), ("Purple", "#C8B9D8")]),
+    ("tablets", "Samsung", "Galaxy Tab S9 FE", 36900, ["128 ГБ", "256 ГБ"], "Память", 6000, 6,
+     [("Gray", "#6F7378"), ("Mint", "#BFE3D3"), ("Lavender", "#CFC4E6")]),
+    ("tv", "Samsung", "Crystal UHD DU8000", 42900, ['50"', '55"', '65"'], "Диагональ", 12000, 8,
+     [("Black", "#1F2022")]),
+    ("tv", "LG", "OLED evo C4", 129900, ['48"', '55"'], "Диагональ", 20000, 7,
+     [("Dark Silver", "#3A3B3E")]),
+    ("tv", "Xiaomi", "TV A Pro 2025", 24900, ['43"', '50"', '55"'], "Диагональ", 6000, 7,
+     [("Black", "#1E1F21")]),
+    ("audio", "Apple", "AirPods Pro 2", 24900, ["USB-C"], "Версия", 0, 9,
+     [("White", "#F4F4F2")]),
+    ("audio", "Sony", "WH-1000XM5", 32900, ["Стандарт"], "Комплект", 0, 7,
+     [("Black", "#2A2A2C"), ("Silver", "#D9D6CF"), ("Midnight Blue", "#2C3A55")]),
+    ("audio", "JBL", "Tune 770NC", 9900, ["Стандарт"], "Комплект", 0, 6,
+     [("Black", "#232325"), ("Blue", "#3E63B6"), ("White", "#EDEDEB")]),
+    ("watches", "Apple", "Watch Series 10", 39900, ["42 мм", "46 мм"], "Размер", 3000, 8,
+     [("Jet Black", "#26272A"), ("Rose Gold", "#E3C3B5"), ("Silver", "#D6D8DA")]),
+    ("watches", "Samsung", "Galaxy Watch7", 22900, ["40 мм", "44 мм"], "Размер", 2500, 6,
+     [("Green", "#4E5B4C"), ("Cream", "#E8E2D6"), ("Silver", "#C9CBCD")]),
+    ("appliances", "Samsung", "Холодильник RB38", 59900, ["385 л"], "Объём", 0, 7,
+     [("Нержавейка", "#B9BDC1"), ("Графит", "#5A5D62"), ("Белый", "#F2F2F0")]),
+    ("appliances", "LG", "Стиральная машина AI DD", 34900, ["7 кг", "9 кг"], "Загрузка", 6000, 7,
+     [("Белый", "#F3F3F1"), ("Графит", "#4D5055")]),
+    ("appliances", "Dyson", "Пылесос V15 Detect", 54900, ["Absolute"], "Комплектация", 0, 6,
+     [("Yellow/Nickel", "#D8B13A")]),
+    ("gaming", "Sony", "PlayStation 5 Slim", 46900, ["Digital", "с дисководом"], "Версия", 6000, 9,
+     [("White", "#F2F2F0")]),
+    ("gaming", "Nintendo", "Switch OLED", 29900, ["64 ГБ"], "Память", 0, 7,
+     [("Neon Red/Blue", "#E60012"), ("White", "#EDEDEB")]),
 ]
 
 
 def seed(db: DB):
     if not db.scalar(select(func.count(Product.id))):
-        for b, n, pr, st, po, cols in SEED_PRODUCTS:
-            db.add(Product(brand=b, name=n, price=pr, color_name=cols[0][0], color_hex=cols[0][1], storages=st,
-                           popular=po, colors=[{"name": c, "hex": h} for c, h in cols]))
+        for cat, b, n, pr, st, lbl, step, po, cols in SEED_PRODUCTS:
+            db.add(Product(category=cat, brand=b, name=n, price=pr, storages=st, option_label=lbl, option_step=step,
+                           popular=po, color_name=cols[0][0], color_hex=cols[0][1],
+                           colors=[{"name": c, "hex": h} for c, h in cols]))
     if not db.scalars(select(User).where(User.phone == ADMIN_PHONE)).first():
         db.add(User(phone=ADMIN_PHONE, name="Администратор Bereke", role="admin"))
     db.commit()

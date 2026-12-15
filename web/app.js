@@ -1,20 +1,26 @@
 /* Bereke — клиентское приложение (PWA). Экраны по UI-макетам: вход, главная, каталог, карточка товара,
    анкета → KYC → скоринг → договор с SMS-подписью, график платежей, профиль, чат поддержки. */
 const S = {
-  me: null, tab: 'home', products: [], brand: 'Все', sort: 'popular', q: '', favs: new Set(JSON.parse(localStorage.getItem('bereke_favs') || '[]')),
+  me: null, tab: 'home', products: [], categories: [], cat: 'all', brand: 'Все', sort: 'popular', q: '', favs: new Set(JSON.parse(localStorage.getItem('bereke_favs') || '[]')),
   active: null, color: null, storage: null, months: 12, down: 0, calc: null,
   flow: false, step: 1, draft: null, application: null, installments: [], form: {}, consent: true, previews: {},
   scoring: null, signFor: null, signCode: '', otpSent: false, devCode: '', phoneRaw: '',
   instId: null, chat: false, chatLog: null, notifSeen: false, resendUntil: 0, resendFn: null,
 };
 const $ = (id) => document.getElementById(id);
-const BRANDS = ['Все', 'Apple', 'Samsung', 'Xiaomi'];
+const CAT_ICON = { phones: 'phone', laptops: 'laptop', tablets: 'tablet', tv: 'tv', audio: 'headphones', watches: 'watch', appliances: 'fridge', gaming: 'gamepad' };
+const CAT_SHORT = { phones: 'Смартфоны', laptops: 'Ноутбуки', tablets: 'Планшеты', tv: 'Телевизоры', audio: 'Аудио', watches: 'Часы', appliances: 'Для дома', gaming: 'Игры' };
+const catName = (id) => (S.categories.find((c) => c.id === id) || {}).name || 'Каталог';
 const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const dLong = (iso, capital) => { if (!iso) return '—'; const [y, m, d] = iso.split('-').map(Number); const mm = capital ? cap(MON[m - 1]) : MON[m - 1]; return `${d} ${mm}${y !== new Date().getFullYear() ? ' ' + y : ''}`; };
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
 const monthsTxt = (n) => `${n} ${plural(n, 'месяц', 'месяца', 'месяцев')}`;
-const title = (p) => (p.brand === 'Xiaomi' && p.name.startsWith('Xiaomi') ? p.name : `${p.brand} ${p.name}`);
+const title = (p) => {
+  const m = p.name.match(/^([А-Яа-яЁё][А-Яа-яЁё\s]*?)\s+([A-Za-z0-9].*)$/); // «Холодильник RB38» → «Холодильник Samsung RB38»
+  if (m) return `${m[1]} ${p.brand} ${m[2]}`;
+  return p.brand === 'Xiaomi' && p.name.startsWith('Xiaomi') ? p.name : `${p.brand} ${p.name}`;
+};
 const colorsOf = (p) => (p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }]);
 const tinted = (p, colorName) => { const c = colorsOf(p).find((x) => x.name === colorName) || colorsOf(p)[0]; return { ...p, color_hex: c.hex, color_name: c.name }; };
 const maskPhone = (ph) => { const d = ph.replace(/\D/g, ''); return `+996 (${d.slice(3, 6)}) ••• •${d.slice(-2)}`; };
@@ -35,7 +41,7 @@ function go(fn) { fn(); render(); $('screen').scrollTop = 0; }
 async function boot() {
   const tick = () => { const d = new Date(); $('clock').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
   tick(); setInterval(tick, 30000); setInterval(tickResend, 1000);
-  S.products = await API.get('/products');
+  [S.products, S.categories] = await Promise.all([API.get('/products'), API.get('/categories')]);
   if (API.token) { try { await loadUser(); } catch { API.setToken(''); } }
   render();
 }
@@ -138,7 +144,7 @@ function verifyOtp() {
   });
 }
 function openTerms() {
-  $('docBody').innerHTML = `<div class="doc-text"><h4>Правила сервиса Bereke</h4><p>Сервис позволяет приобрести смартфон в рассрочку у партнёров Bereke. Решение принимается на основании данных ID-карты, селфи и кредитной истории (КИБ «Ишеним»).</p>
+  $('docBody').innerHTML = `<div class="doc-text"><h4>Правила сервиса Bereke</h4><p>Сервис позволяет приобрести технику в рассрочку у партнёров Bereke. Решение принимается на основании данных ID-карты, селфи и кредитной истории (КИБ «Ишеним»).</p>
     <h4>Персональные данные</h4><p>Данные обрабатываются в соответствии с Законом КР «Об информации персонального характера», хранятся в зашифрованном виде и не передаются третьим лицам, кроме кредитного бюро и платёжных партнёров.</p>
     <h4>Досрочное погашение</h4><p>Без комиссий и штрафов, в любой день — полностью или частично.</p></div>`;
   openSheet('docSheet');
@@ -156,10 +162,13 @@ function homeView() {
     rejected: ['xcircle', 'badge-red', 'Отказ', `Заявка ${a.number}`, a.score_note],
   })[a.status] : d ? ['docs', 'badge-gray', 'Черновик', 'Продолжите оформление', `${d.product.name} ${d.storage} · ${fmt(d.calc.monthly)}/мес`] : null;
   return `<div class="homebar">${Brand.logo(28)}<div class="hbtns" style="display:flex">${chatBtn()}${bellBtn()}</div></div>
-  <div class="hello"><div class="h">Саламатсызбы${first ? ', ' + esc(first) : ''}!</div><div class="subtitle">Новый смартфон — без переплаты и визита в банк</div></div>
+  <div class="hello"><div class="h">Саламатсызбы${first ? ', ' + esc(first) : ''}!</div><div class="subtitle">Любая техника в рассрочку — без переплаты и визита в банк</div></div>
   <div class="sec">
     <div class="limit-hero"><div class="orn">${Brand.mark(120, '#fff')}</div><div class="k">Ваш лимит рассрочки</div><div class="v num">${fmt(available())}</div>
-      <div class="s">Без первого взноса · 0% переплаты до 12 месяцев</div><button class="btn" onclick="goTab('catalog')">Выбрать смартфон</button></div>
+      <div class="s">Без первого взноса · 0% переплаты до 12 месяцев</div><button class="btn" onclick="goTab('catalog')">Выбрать технику</button></div>
+    <div class="sec-h"><h3>Категории</h3><button onclick="openCat('all')">Весь каталог</button></div>
+    <div class="cats">${S.categories.map((c) => { const top = S.products.filter((p) => p.category === c.id).sort((a, b) => b.popular - a.popular)[0];
+      return `<button class="cat" onclick="openCat('${c.id}')"><div class="art">${top ? Art.render(top, 40, 'back', 54) : I(CAT_ICON[c.id], 26)}</div><span>${CAT_SHORT[c.id] || esc(c.name)}</span></button>`; }).join('')}</div>
     ${appCard ? `<button class="card" style="width:100%;text-align:left;display:flex;gap:12px;align-items:center" onclick="go(()=>{S.flow=true})">
       <div class="next-card" style="border:0;padding:0;margin:0"><div class="ico">${I(appCard[0], 20, 2)}</div></div>
       <div style="flex:1;min-width:0"><span class="badge ${appCard[1]}">${appCard[2]}</span><div style="font-weight:600;margin-top:6px">${esc(appCard[3])}</div><div class="subtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(appCard[4])}</div></div>
@@ -167,25 +176,31 @@ function homeView() {
     ${next ? `<button class="next-card" style="width:100%;text-align:left" onclick="openSchedule(${next.id})"><div class="ico">${I('calendar', 20, 1.9)}</div>
       <div style="flex:1"><div class="subtitle" style="margin:0">Ближайший платёж · ${dLong(next.next_date)}</div><div style="font-size:18px;font-weight:700" class="num">${fmt(next.next_amount)}</div><div class="subtitle" style="margin:0">${esc(next.device)}</div></div>
       <span class="muted">${I('right', 18, 2)}</span></button>` : ''}
-    <div class="sec-h"><h3>Популярное</h3><button onclick="goTab('catalog')">Все</button></div>
-    <div class="hscroll">${pop.map((p) => `<button class="mini" onclick="openProduct(${p.id})"><div class="img">${Art.render(p, 92)}</div><div class="n">${esc(p.name)}</div><div class="p num">от ${fmt(p.price / 12)}/мес</div></button>`).join('')}</div>
+    <div class="sec-h" style="margin-top:14px"><h3>Популярное</h3><button onclick="openCat('all')">Все</button></div>
+    <div class="hscroll">${pop.map((p) => `<button class="mini" onclick="openProduct(${p.id})"><div class="img">${Art.render(p, 92, 'back', 118)}</div><div class="n">${esc(title(p).replace(p.brand + ' ', ''))}</div><div class="p num">от ${fmt(p.price / 12)}/мес</div></button>`).join('')}</div>
     <div class="sec-h" style="margin-top:18px"><h3>Как это работает</h3></div>
-    <div class="how"><div><b>1</b>Выберите смартфон и срок</div><div><b>2</b>Загрузите ID-карту и селфи</div><div><b>3</b>Подпишите договор по SMS</div></div>
+    <div class="how"><div><b>1</b>Выберите товар и срок</div><div><b>2</b>Загрузите ID-карту и селфи</div><div><b>3</b>Подпишите договор по SMS</div></div>
   </div>`;
 }
 
 /* ---------- catalog ---------- */
+function openCat(id) { go(() => { S.cat = id; S.brand = 'Все'; S.tab = 'catalog'; S.active = null; S.flow = false; S.instId = null; S.chat = false; }); }
 function catalogView() {
-  let list = S.products.filter((p) => (S.brand === 'Все' || (S.brand === '♥' ? S.favs.has(p.id) : p.brand === S.brand)) && (p.name + ' ' + p.brand).toLowerCase().includes(S.q.toLowerCase()));
+  const q = S.q.toLowerCase(), cat = q ? 'all' : S.cat;
+  const inCat = S.products.filter((p) => cat === 'all' || p.category === cat);
+  const brands = ['Все', ...[...new Set(inCat.map((p) => p.brand))].sort()];
+  if (!brands.includes(S.brand) && S.brand !== '♥') S.brand = 'Все';
+  let list = inCat.filter((p) => (S.brand === 'Все' || (S.brand === '♥' ? S.favs.has(p.id) : p.brand === S.brand)) && (p.name + ' ' + p.brand + ' ' + catName(p.category)).toLowerCase().includes(q));
   list.sort((a, b) => S.sort === 'price_asc' ? a.price - b.price : S.sort === 'price_desc' ? b.price - a.price : b.popular - a.popular);
-  return `${navbar('Каталог', { backBtn: false, right: bellBtn() })}
+  return `${navbar(q ? 'Поиск' : cat === 'all' ? 'Каталог' : catName(cat), { backBtn: false, right: bellBtn() })}
   <div class="sec">
-    <label class="search">${I('search', 18, 2)}<input id="search" placeholder="Поиск модели или бренда" value="${esc(S.q)}" oninput="S.q=this.value;render();const s=$('search');s.focus();s.setSelectionRange(99,99)"></label>
-    <div class="chips scroll" style="margin-top:12px">${[...BRANDS, ...(S.favs.size ? ['♥'] : [])].map((b) => `<button class="chip ${S.brand === b ? 'on' : ''}" onclick="S.brand='${b}';render()">${b === '♥' ? I('heart', 15, 2) + 'Избранное' : b}</button>`).join('')}</div>
-    <div class="toolbar"><span class="muted">${list.length} ${plural(list.length, 'модель', 'модели', 'моделей')}</span>
+    <label class="search">${I('search', 18, 2)}<input id="search" placeholder="Поиск: iPhone, телевизор, PS5…" value="${esc(S.q)}" oninput="S.q=this.value;render();const s=$('search');s.focus();s.setSelectionRange(99,99)"></label>
+    <div class="cat-tabs">${[{ id: 'all', name: 'Все' }, ...S.categories].map((c) => `<button class="${cat === c.id ? 'on' : ''}" onclick="S.cat='${c.id}';S.brand='Все';S.q='';render()">${c.id === 'all' ? I('grid', 18, 1.8) : I(CAT_ICON[c.id], 18, 1.8)}${c.id === 'all' ? 'Все' : CAT_SHORT[c.id]}</button>`).join('')}</div>
+    <div class="chips scroll" style="margin-top:10px">${[...brands, ...(S.favs.size ? ['♥'] : [])].map((b) => `<button class="chip ${S.brand === b ? 'on' : ''}" onclick="S.brand='${b}';render()">${b === '♥' ? I('heart', 15, 2) + 'Избранное' : b}</button>`).join('')}</div>
+    <div class="toolbar"><span class="muted">${list.length} ${plural(list.length, 'товар', 'товара', 'товаров')}</span>
       <select class="select-ghost" onchange="S.sort=this.value;render()">${[['popular', 'Популярные'], ['price_asc', 'Сначала дешевле'], ['price_desc', 'Сначала дороже']].map(([v, l]) => `<option value="${v}" ${S.sort === v ? 'selected' : ''}>${l} ▾</option>`).join('')}</select></div>
     <div class="grid">${list.map((p) => `<button class="pcard" onclick="openProduct(${p.id})">
-      <div class="img"><span class="zero">0%</span>${Art.render(p, 118)}</div>
+      <div class="img"><span class="zero">0%</span>${Art.render(p, 112, 'back', 140)}</div>
       <div class="dots">${colorsOf(p).map((c) => `<span style="background:${esc(c.hex)}"></span>`).join('')}</div>
       <div class="nm">${esc(title(p))}</div><div class="mo num">от ${fmt(p.price / 12)}/мес</div><div class="full num">${fmt(p.price)}</div></button>`).join('')}</div>
     ${list.length ? '' : `<div class="empty" style="padding-top:30px"><p>Ничего не найдено</p></div>`}
@@ -195,7 +210,7 @@ function catalogView() {
 /* ---------- product ---------- */
 async function openProduct(id) {
   S.active = S.products.find((p) => p.id === id);
-  S.color = colorsOf(S.active)[0].name; S.storage = S.active.storages[Math.min(1, S.active.storages.length - 1)]; S.months = 12; S.down = 20; S.calc = null;
+  S.color = colorsOf(S.active)[0].name; S.storage = S.active.storages[S.active.category === 'phones' ? Math.min(1, S.active.storages.length - 1) : 0]; S.months = 12; S.down = 20; S.calc = null;
   S.flow = false; $('screen').scrollTop = 0;
   await recalc();
 }
@@ -208,12 +223,12 @@ function toggleFav(id) { S.favs.has(id) ? S.favs.delete(id) : S.favs.add(id); lo
 function productView() {
   const p = S.active, c = S.calc, fav = S.favs.has(p.id);
   return `${navbar(title(p), { right: `<button class="nbtn" onclick="S.active=null;goTab('catalog');setTimeout(()=>$('search')&&$('search').focus(),50)">${I('search', 20)}</button><button class="nbtn ${fav ? 'on' : ''}" onclick="toggleFav(${p.id})">${fav ? I('heart', 20, 2).replace('fill="none"', 'fill="currentColor"') : I('heart', 20)}</button>` })}
-  <div class="hero">${Art.render(tinted(p, S.color), 196, 'duo')}${c ? `<span class="price-tag num">${fmt(c.price)}</span>` : ''}</div>
+  <div class="hero">${Art.render(tinted(p, S.color), p.category === 'phones' ? 196 : 180, 'duo', 300)}${c ? `<span class="price-tag num">${fmt(c.price)}</span>` : ''}</div>
   <div class="pad">
     <div class="lbl">Цвет</div>
     <div class="chips">${colorsOf(p).map((x) => `<button class="chip soft ${S.color === x.name ? 'on' : ''}" onclick="S.color='${esc(x.name)}';render()"><span class="sw" style="background:${esc(x.hex)}"></span>${esc(x.name)}</button>`).join('')}</div>
-    <div class="lbl">Память</div>
-    <div class="chips row4">${p.storages.map((s) => `<button class="chip ${S.storage === s ? 'on' : ''}" onclick="S.storage='${esc(s)}';recalc()">${esc(s)}</button>`).join('')}</div>
+    <div class="lbl">${esc(p.option_label || 'Память')}</div>
+    <div class="chips row4" style="grid-template-columns:repeat(${Math.min(4, Math.max(p.storages.length, 2))},1fr)">${p.storages.map((s) => `<button class="chip ${S.storage === s ? 'on' : ''}" onclick="S.storage='${esc(s)}';recalc()">${esc(s)}</button>`).join('')}</div>
     <div class="lbl">Срок рассрочки</div>
     <div class="chips row4">${[3, 6, 12, 24].map((m) => `<button class="chip ${S.months === m ? 'on' : ''}" onclick="S.months=${m};recalc()">${m} мес</button>`).join('')}</div>
     <div class="lbl">Первый взнос <span class="num">${S.down}%${c ? ` (${fmt(c.down_amount)})` : ''}</span></div>
@@ -248,10 +263,10 @@ function flowView() {
   if (a && a.status === 'rejected') return `${navbar('Заявка')}<div class="status-hero"><div class="circle" style="background:var(--danger-50);color:var(--danger)">${I('xcircle', 34, 1.8)}</div>
     <h2>Не удалось одобрить</h2><p>${esc(a.score_note)}.<br>Попробуйте модель дешевле, больший первый взнос или другой срок.</p></div>
     <div class="sec"><button class="btn btn-primary" onclick="S.application=null;goTab('catalog')">Подобрать другой вариант</button></div>`;
-  if (!d) return `${navbar('Заявка')}<div class="empty"><div class="circle">${I('bag', 32, 1.5)}</div><h3>Нет активной заявки</h3><p>Выберите смартфон в каталоге</p><button class="btn btn-primary" style="max-width:220px" onclick="goTab('catalog')">В каталог</button></div>`;
+  if (!d) return `${navbar('Заявка')}<div class="empty"><div class="circle">${I('bag', 32, 1.5)}</div><h3>Нет активной заявки</h3><p>Выберите товар в каталоге</p><button class="btn btn-primary" style="max-width:220px" onclick="goTab('catalog')">В каталог</button></div>`;
   const f = S.form;
   if (S.step === 1) return `${navbar('Оформление заявки')}${stepbar(1)}<div class="sec">
-    <div class="card order"><div class="th">${Art.render(tinted(d.product, d.color), 44)}</div>
+    <div class="card order"><div class="th">${Art.render(tinted(d.product, d.color), 44, 'back', 42)}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(title(d.product))} ${esc(d.storage)}</div><div class="subtitle">${esc(d.color)} · ${fmt(d.calc.monthly)}/мес × ${d.months}</div></div>
       <button class="nbtn" onclick="if(confirm('Удалить черновик заявки?')){S.draft=null;goTab('catalog')}">${I('trash', 18)}</button></div>
     <div class="title" style="margin-top:6px">Анкета заёмщика</div><div class="subtitle" style="margin-bottom:14px">Справки о доходе не нужны — укажите данные как есть</div>
@@ -328,6 +343,7 @@ function contractView(a) {
     <div class="approved">${spark(18, 14, 14)}${spark(36, 44, 8)}${spark(318, 18, 10)}${spark(300, 46, 14)}<h2>Заявка одобрена!</h2><p>Доступный лимит: ${fmt(S.me.credit_limit)}</p></div>
     <div class="card contract"><div class="h">Договор рассрочки № ${esc(a.number)}</div>
       <div class="kv"><span class="k">Устройство:</span><span class="v">${esc(p ? title(p) : '')} ${esc(a.storage)}</span></div>
+      <div class="kv"><span class="k">Категория:</span><span class="v">${esc(p ? catName(p.category) : '')}</span></div>
       <div class="kv"><span class="k">Цвет:</span><span class="v">${esc(a.color)}</span></div>
       <div class="kv"><span class="k">Полная стоимость:</span><span class="v num">${fmt(a.price)}</span></div>
       <div class="kv"><span class="k">Первый взнос:</span><span class="v num">${fmt(a.down_amount)}${a.down_amount ? ' (при получении)' : ''}</span></div>
@@ -343,7 +359,7 @@ function openContract() {
   const a = S.application, m = S.me, today = new Date().toLocaleDateString('ru-RU');
   $('docBody').innerHTML = `<div class="doc-text"><h4>Договор рассрочки № ${esc(a.number)}</h4><p style="text-align:center">г. Бишкек, ${today}</p>
     <h4>1. Стороны</h4><p>ОсОО «Береке Финанс» (Продавец) и ${esc(m.name)}, ПИН ${esc(m.pin)}, тел. ${esc(m.phone)} (Покупатель).</p>
-    <h4>2. Предмет договора</h4><p>Продавец передаёт Покупателю смартфон ${esc(a.device)}, цвет ${esc(a.color)}, стоимостью ${fmt(a.price)}, с оплатой в рассрочку.</p>
+    <h4>2. Предмет договора</h4><p>Продавец передаёт Покупателю товар ${esc(a.device)}, цвет ${esc(a.color)}, стоимостью ${fmt(a.price)}, с оплатой в рассрочку.</p>
     <h4>3. Порядок оплаты</h4><p>Первый взнос — ${fmt(a.down_amount)}. Сумма рассрочки — ${fmt(a.financed)}, вносится ${a.months} ежемесячными платежами по ${fmt(a.monthly)}. Переплата — ${fmt(a.overpayment)}. Платежи списываются автоматически с привязанной карты.</p>
     <h4>4. Досрочное погашение</h4><p>Покупатель вправе погасить задолженность досрочно полностью или частично без комиссий и штрафов.</p>
     <h4>5. Просрочка</h4><p>При просрочке платежа Продавец направляет уведомление. Неустойка — 0,1% от суммы просроченного платежа за каждый день, не более 10% от суммы платежа.</p>
@@ -376,7 +392,7 @@ function sign() {
 function contractCard(i, clickable) {
   const p = tinted(i.product, i.color), left = i.months_total - i.months_paid, closed = i.status === 'Погашена';
   return `<div class="card ${clickable ? 'contract-card' : ''}" ${clickable ? `onclick="openSchedule(${i.id})"` : ''}>
-    <div class="cc-top"><div class="th">${Art.render(p, 42)}</div><div style="flex:1;min-width:0"><div class="n">${esc(title(i.product))} ${esc(i.device.replace(i.product.name, '').trim())}</div>
+    <div class="cc-top"><div class="th">${Art.render(p, 42, 'back', 38)}</div><div style="flex:1;min-width:0"><div class="n">${esc(title(i.product))} ${esc(i.device.replace(i.product.name, '').trim())}</div>
       <div class="s">Остаток: <b class="num">${fmt(i.remaining)}</b> из ${fmt(i.financed)}</div></div>
       ${clickable ? `<span class="badge ${closed ? 'badge-gray' : 'badge-green'}">${closed ? 'Погашена' : 'Активна'}</span>` : ''}</div>
     <div class="cc-prog"><span>${i.months_paid} из ${i.months_total} оплачено</span><span>${closed ? 'Погашена полностью' : `Осталось ${monthsTxt(left)}`}</span></div>
@@ -388,7 +404,7 @@ function paymentsView() {
     ${next ? `<div class="next-card"><div class="ico">${I('calendar', 20, 1.9)}</div><div style="flex:1"><div class="subtitle" style="margin:0">Ближайший платёж · ${dLong(next.next_date)}</div>
       <div style="font-size:20px;font-weight:700" class="num">${fmt(next.next_amount)}</div></div><button class="btn btn-primary btn-sm" onclick="payAct(${next.id},'pay')">Оплатить</button></div>` : ''}
     ${S.installments.length ? `<div class="sec-h"><h3>Мои договоры</h3></div>${S.installments.map((i) => contractCard(i, true)).join('')}`
-      : `<div class="empty"><div class="circle">${I('calendar', 30, 1.5)}</div><h3>Нет активных рассрочек</h3><p>Здесь появится график платежей после подписания договора</p><button class="btn btn-primary" style="max-width:220px" onclick="goTab('catalog')">Выбрать смартфон</button></div>`}
+      : `<div class="empty"><div class="circle">${I('calendar', 30, 1.5)}</div><h3>Нет активных рассрочек</h3><p>Здесь появится график платежей после подписания договора</p><button class="btn btn-primary" style="max-width:220px" onclick="goTab('catalog')">Выбрать технику</button></div>`}
   </div>`;
 }
 function openSchedule(id) { go(() => { S.instId = id; S.tab = 'payments'; S.flow = false; S.active = null; }); }
@@ -470,7 +486,7 @@ function botReply(t) {
   if (t.includes('карт')) return `Сейчас для автосписания привязана ${S.me.card}. Изменить карту можно в «Профиль» → «Привязанные карты».`;
   if (t.includes('лимит')) return `Ваш лимит — ${fmt(S.me.credit_limit)}, доступно ${fmt(available())}. Лимит растёт при своевременных платежах.`;
   if (t.includes('документ')) return 'Нужна только ID-карта гражданина КР (обе стороны) и селфи с документом. Справки о доходе не требуются.';
-  if (t.includes('получ') || t.includes('доставк')) return 'После подписания договора доставим смартфон курьером по Бишкеку на следующий день или выдадим в пункте партнёра.';
+  if (t.includes('получ') || t.includes('доставк')) return 'После подписания договора доставим покупку курьером по Бишкеку на следующий день или выдадим в пункте партнёра.';
   return 'Спасибо за обращение! Оператор подключится в течение минуты.';
 }
 function chat(text) {
@@ -487,7 +503,7 @@ function openSheet(id) {
     const item = (ic, bg, color, t, s, when) => `<div class="li"><div class="notif-ico" style="background:${bg};color:${color}">${I(ic, 18, 1.9)}</div><div class="grow"><div class="t" style="font-weight:600">${t}</div><div class="s" style="line-height:1.4">${s}</div></div><span class="muted" style="font-size:11px;align-self:flex-start">${when}</span></div>`;
     $('notifList').innerHTML = `<div class="list">
       ${next ? item('calendar', 'var(--brand-50)', 'var(--brand)', 'Напоминание о платеже', `${fmt(next.next_amount)} по договору ${esc(next.number)} спишется ${dLong(next.next_date)}`, 'сейчас') : ''}
-      ${S.application && S.application.status === 'approved' ? item('check', 'var(--brand-50)', 'var(--brand)', 'Заявка одобрена', 'Подпишите договор по SMS, чтобы получить смартфон', 'сейчас') : ''}
+      ${S.application && S.application.status === 'approved' ? item('check', 'var(--brand-50)', 'var(--brand)', 'Заявка одобрена', 'Подпишите договор по SMS, чтобы получить покупку', 'сейчас') : ''}
       ${item('shield', 'var(--accent-50)', '#B45309', 'Персональный лимит', `Вам доступно до ${fmt(S.me ? S.me.credit_limit : 150000)} без первого взноса`, 'вчера')}
       ${item('percent', '#EEF0FF', '#5E6AD2', '0% на Samsung Galaxy', 'Рассрочка без переплаты на 12 месяцев до конца месяца', '2 дн')}</div>`;
     render();

@@ -37,6 +37,9 @@ const Art = (() => {
       <radialGradient id="${id}glass" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#3B4A6B"/><stop offset=".6" stop-color="#14141A"/><stop offset="1" stop-color="#050507"/></radialGradient>
       <linearGradient id="${id}gloss" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".0"/><stop offset=".35" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
       <linearGradient id="${id}wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0F5C3A"/><stop offset=".5" stop-color="#1B2A4A"/><stop offset="1" stop-color="#0B0B12"/></linearGradient>
+      <linearGradient id="${id}sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22355C"/><stop offset=".55" stop-color="#E58E5A"/><stop offset="1" stop-color="#F7C58B"/></linearGradient>
+      <radialGradient id="${id}door" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#6E7F92"/><stop offset=".7" stop-color="#26303B"/><stop offset="1" stop-color="#11161C"/></radialGradient>
+      <linearGradient id="${id}metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${shade(c, -14)}"/><stop offset=".25" stop-color="${shade(c, 18)}"/><stop offset=".6" stop-color="${c}"/><stop offset="1" stop-color="${shade(c, -20)}"/></linearGradient>
     </defs>`;
   }
   const W = 100, H = 206;
@@ -58,9 +61,78 @@ const Art = (() => {
       ${apple ? `<rect x="36" y="11" width="28" height="8" rx="4" fill="#000"/>` : `<circle cx="50" cy="14" r="3" fill="#000"/>`}
       <rect x="6" y="6" width="${W - 12}" height="${H - 12}" rx="12" fill="url(#${id}gloss)" opacity=".6"/>`;
   }
-  /* mode: 'back' | 'duo' */
-  function render(p, height = 110, mode = 'back') {
-    const id = 'a' + (++uid);
+
+  const T = (x, y, size, txt, fill = '#fff', w = 300) => `<text x="${x}" y="${y}" text-anchor="middle" font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="${size}" font-weight="${w}" fill="${fill}">${txt}</text>`;
+  const screen = (x, y, w, h, r, id) => { const cp = `${id}c${x}${y}`; return `<clipPath id="${cp}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/></clipPath>
+    <g clip-path="url(#${cp})"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}wall)"/>
+    <circle cx="${x + w * .8}" cy="${y + h * .22}" r="${Math.min(w, h) * .42}" fill="#1EA672" opacity=".35"/><circle cx="${x + w * .18}" cy="${y + h * .85}" r="${Math.min(w, h) * .5}" fill="#D97706" opacity=".18"/>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}gloss)" opacity=".5"/></g>`; };
+  const SHAPES = {
+    laptop: [220, 150, (p, id) => `<rect x="30" y="6" width="160" height="106" rx="7" fill="url(#${id}edge)"/><rect x="32.5" y="8.5" width="155" height="101" rx="5.5" fill="#0B0B0E"/>
+      ${screen(38, 15, 144, 90, 2, id)}${p.brand === 'Apple' ? `<rect x="101" y="8.5" width="18" height="5" rx="2.5" fill="#0B0B0E"/>` : `<circle cx="110" cy="11.5" r="1.4" fill="#222"/>`}
+      ${T(110, 66, 16, '09:41')}<path d="M16 112h188l12 13.5c0 2.5-2 3.5-4.5 3.5H8.5C6 129 4 128 4 125.5Z" fill="url(#${id}body)" stroke="rgba(0,0,0,.18)" stroke-width=".6"/>
+      <path d="M4 125.5h212" stroke="rgba(255,255,255,.35)" stroke-width=".8"/><rect x="94" y="112" width="32" height="3.2" rx="1.6" fill="rgba(0,0,0,.2)"/>`],
+    tablet: [150, 200, (p, id) => `<rect x="2" y="2" width="146" height="196" rx="16" fill="url(#${id}edge)"/><rect x="4.5" y="4.5" width="141" height="191" rx="14" fill="#0B0B0E"/>
+      ${screen(11, 11, 128, 178, 7, id)}<circle cx="75" cy="7.6" r="1.6" fill="#222"/>${T(75, 70, 26, '09:41')}${T(75, 86, 8.5, 'Вторник, 15 декабря', 'rgba(255,255,255,.8)', 400)}`],
+    tv: [240, 168, (p, id) => `<rect x="3" y="3" width="234" height="138" rx="3" fill="#0E0E10" stroke="${shade(p.color_hex || '#222', 25)}" stroke-width="1.2"/>
+      <rect x="6" y="6" width="228" height="132" rx="1.5" fill="url(#${id}sky)"/><circle cx="160" cy="88" r="16" fill="#FFE2B0" opacity=".9"/>
+      <path d="M6 112 52 74l30 24 38-40 46 44 28-22 40 30v28H6Z" fill="#1E2A40" opacity=".9"/><path d="M6 124 60 100l44 18 50-22 80 28v14H6Z" fill="#141C2C"/>
+      <rect x="6" y="6" width="228" height="132" rx="1.5" fill="url(#${id}gloss)" opacity=".35"/>
+      ${p.brand === 'LG' ? `<path d="M100 141h40l6 14H94Z" fill="#2B2C2F"/><rect x="84" y="155" width="72" height="5" rx="2.5" fill="#1C1D1F"/>`
+        : `<path d="M44 141 34 162M196 141l10 21" stroke="#2A2B2E" stroke-width="4" stroke-linecap="round"/>`}`],
+    headphones: [170, 170, (p, id) => `<path d="M30 104C30 34 140 34 140 104" fill="none" stroke="url(#${id}body)" stroke-width="13" stroke-linecap="round"/>
+      <path d="M37 98C40 48 130 48 133 98" fill="none" stroke="${shade(p.color_hex || '#333', -25)}" stroke-width="5" stroke-linecap="round" opacity=".55"/>
+      ${[[12, 1], [124, -1]].map(([x, d]) => `<rect x="${x}" y="88" width="34" height="66" rx="16" fill="url(#${id}body)" stroke="rgba(0,0,0,.2)" stroke-width=".7"/>
+        <rect x="${d > 0 ? x + 24 : x - 2}" y="94" width="12" height="54" rx="6" fill="${shade(p.color_hex || '#333', -30)}"/>
+        <rect x="${x + 4}" y="92" width="26" height="58" rx="13" fill="url(#${id}gloss)" opacity=".6"/>`).join('')}`],
+    earbuds: [170, 150, (p, id) => `<rect x="14" y="30" width="112" height="98" rx="34" fill="url(#${id}body)" stroke="rgba(0,0,0,.14)" stroke-width=".8"/>
+      <path d="M17 62h106" stroke="rgba(0,0,0,.14)" stroke-width="1.2"/><circle cx="70" cy="90" r="2.2" fill="#5BD68F"/><rect x="14" y="30" width="112" height="98" rx="34" fill="url(#${id}gloss)" opacity=".6"/>
+      <g transform="translate(128 46) rotate(12)"><ellipse cx="12" cy="12" rx="12" ry="13" fill="url(#${id}body)" stroke="rgba(0,0,0,.16)" stroke-width=".7"/><rect x="7" y="20" width="9" height="40" rx="4.5" fill="url(#${id}body)" stroke="rgba(0,0,0,.16)" stroke-width=".7"/><ellipse cx="9" cy="10" rx="5" ry="4" fill="#2A2A2C" opacity=".85"/></g>`],
+    watch: [120, 200, (p, id) => p.brand === 'Apple'
+      ? `<rect x="33" y="0" width="54" height="56" rx="9" fill="url(#${id}body)"/><rect x="33" y="144" width="54" height="56" rx="9" fill="url(#${id}body)"/>
+        <rect x="16" y="42" width="88" height="116" rx="28" fill="url(#${id}metal)" stroke="rgba(0,0,0,.25)" stroke-width=".8"/><rect x="22" y="48" width="76" height="104" rx="23" fill="#050507"/>
+        <rect x="103" y="76" width="7" height="18" rx="3.5" fill="url(#${id}metal)"/>${rings(60, 86, id)}${T(60, 136, 15, '10:09', '#fff', 500)}`
+      : `<rect x="36" y="0" width="48" height="60" rx="9" fill="url(#${id}body)"/><rect x="36" y="140" width="48" height="60" rx="9" fill="url(#${id}body)"/>
+        <circle cx="60" cy="100" r="50" fill="url(#${id}metal)" stroke="rgba(0,0,0,.25)" stroke-width=".8"/><circle cx="60" cy="100" r="43" fill="#050507"/>
+        <rect x="108" y="88" width="6" height="10" rx="3" fill="url(#${id}metal)"/><rect x="108" y="104" width="6" height="10" rx="3" fill="url(#${id}metal)"/>${rings(60, 90, id)}${T(60, 126, 13, '10:09', '#fff', 500)}`],
+    fridge: [120, 220, (p, id) => `<rect x="8" y="4" width="104" height="208" rx="9" fill="url(#${id}metal)" stroke="rgba(0,0,0,.2)" stroke-width=".8"/>
+      <path d="M8 136h104" stroke="rgba(0,0,0,.25)" stroke-width="1.4"/><rect x="94" y="40" width="6" height="56" rx="3" fill="${shade(p.color_hex || '#999', -30)}"/><rect x="94" y="150" width="6" height="44" rx="3" fill="${shade(p.color_hex || '#999', -30)}"/>
+      <rect x="22" y="22" width="26" height="12" rx="3" fill="#15181B"/>${T(35, 31, 7, '3°C', '#5BD68F', 600)}<rect x="8" y="4" width="104" height="208" rx="9" fill="url(#${id}gloss)" opacity=".7"/>
+      <rect x="16" y="212" width="12" height="4" rx="1.5" fill="#333"/><rect x="92" y="212" width="12" height="4" rx="1.5" fill="#333"/>`],
+    washer: [170, 186, (p, id) => `<rect x="6" y="4" width="158" height="176" rx="11" fill="url(#${id}metal)" stroke="rgba(0,0,0,.18)" stroke-width=".8"/>
+      <path d="M6 40h158" stroke="rgba(0,0,0,.14)" stroke-width="1.2"/><rect x="62" y="14" width="44" height="16" rx="4" fill="#15181B"/>${T(84, 25.5, 8, '1:25', '#5BD68F', 600)}
+      <circle cx="138" cy="22" r="10" fill="${shade(p.color_hex || '#eee', -12)}" stroke="rgba(0,0,0,.2)"/><rect x="18" y="18" width="30" height="7" rx="3.5" fill="rgba(0,0,0,.12)"/>
+      <circle cx="85" cy="110" r="56" fill="${shade(p.color_hex || '#eee', -18)}" stroke="rgba(0,0,0,.2)"/><circle cx="85" cy="110" r="46" fill="url(#${id}door)"/>
+      <path d="M58 88a36 36 0 0 1 30-14" stroke="rgba(255,255,255,.45)" stroke-width="4" stroke-linecap="round" fill="none"/><rect x="6" y="4" width="158" height="176" rx="11" fill="url(#${id}gloss)" opacity=".5"/>`],
+    vacuum: [110, 220, (p, id) => `<rect x="38" y="6" width="34" height="74" rx="14" fill="#C9CCD0" stroke="rgba(0,0,0,.2)" stroke-width=".8"/>
+      ${[20, 34, 48, 62].map((y) => `<path d="M40 ${y}h30" stroke="rgba(0,0,0,.18)" stroke-width="1.2"/>`).join('')}<rect x="66" y="26" width="26" height="34" rx="10" fill="url(#${id}body)"/>
+      <path d="M86 58 94 84" stroke="#7E5AA8" stroke-width="7" stroke-linecap="round"/><rect x="50" y="80" width="10" height="112" rx="5" fill="url(#${id}body)"/>
+      <rect x="22" y="190" width="66" height="20" rx="8" fill="#3C3D40"/><path d="M26 210h58" stroke="#3CE68A" stroke-width="2.5"/>`],
+    ps5: [130, 220, (p, id) => `<path d="M18 14C40 4 52 8 54 12v196c-2 4-14 8-36-2Z" fill="url(#${id}body)" stroke="rgba(0,0,0,.18)" stroke-width=".8"/>
+      <path d="M112 14C90 4 78 8 76 12v196c2 4 14 8 36-2Z" fill="url(#${id}body)" stroke="rgba(0,0,0,.18)" stroke-width=".8"/>
+      <rect x="54" y="10" width="22" height="200" rx="8" fill="#121316"/><path d="M57 20v40" stroke="#4B8BFF" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+      <path d="M18 14C40 4 52 8 54 12v196" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="1"/>`],
+    switch: [250, 116, (p, id) => { const neon = /red|blue/i.test(p.color_name || ''); const L = neon ? '#00B2E3' : '#EDEDEB', R = neon ? '#FF4554' : '#EDEDEB';
+      return `<path d="M44 6H30C16 6 6 18 6 32v52c0 14 10 26 24 26h14Z" fill="${L}" stroke="rgba(0,0,0,.2)" stroke-width=".8"/><path d="M206 6h14c14 0 24 12 24 26v52c0 14-10 26-24 26h-14Z" fill="${R}" stroke="rgba(0,0,0,.2)" stroke-width=".8"/>
+      <rect x="44" y="6" width="162" height="104" rx="4" fill="#141518"/>${screen(50, 12, 150, 92, 2, id)}${T(125, 64, 18, 'Bereke', '#fff', 600)}
+      <circle cx="26" cy="34" r="8" fill="#26272B"/><circle cx="225" cy="70" r="8" fill="#26272B"/>${[[26, 66], [18, 74], [34, 74], [26, 82]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="#26272B"/>`).join('')}
+      ${[[225, 26], [217, 34], [233, 34], [225, 42]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="#26272B"/>`).join('')}`; }],
+  };
+  function rings(cx, cy, id) {
+    return [[22, '#FA114F'], [16, '#A6FF00'], [10, '#00F0FF']].map(([r, c], i) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-opacity=".22" stroke-width="5"/>
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${2 * Math.PI * r * [.75, .6, .85][i]} 999" transform="rotate(-90 ${cx} ${cy})"/>`).join('');
+  }
+  const shapeOf = (p) => ({ laptops: 'laptop', tablets: 'tablet', tv: 'tv', watches: 'watch' })[p.category]
+    || (p.category === 'audio' ? (/airpods|buds/i.test(p.name) ? 'earbuds' : 'headphones') : null)
+    || (p.category === 'appliances' ? (/холод/i.test(p.name) ? 'fridge' : /стирал/i.test(p.name) ? 'washer' : 'vacuum') : null)
+    || (p.category === 'gaming' ? (/switch/i.test(p.name) ? 'switch' : 'ps5') : null);
+  /* mode: 'back' | 'duo'; maxW — максимальная ширина рисунка */
+  function render(p, height = 110, mode = 'back', maxW) {
+    const id = 'a' + (++uid), shape = p.category && p.category !== 'phones' ? shapeOf(p) : null;
+    if (shape) {
+      const [w, h, draw] = SHAPES[shape], k = Math.min(height / h, (maxW || height * 1.3) / w);
+      return `<svg width="${Math.round(w * k)}" height="${Math.round(h * k)}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${p.name}">${defs(id, p.color_hex || '#27272A')}${draw(p, id)}</svg>`;
+    }
     if (mode === 'duo') {
       const w = height * (W / H);
       return `<svg width="${w * 1.75}" height="${height}" viewBox="0 0 175 ${H}" role="img" aria-label="${p.name}">${defs(id, p.color_hex || '#27272A')}
@@ -112,6 +184,13 @@ const I = (() => {
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4.4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/>',
     docs: '<path d="M8 3.5h6.5L19 8v10.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14.5 3.5V8H19M9.5 13h6M9.5 16.5h4"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    laptop: '<rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2.5 18.5h19"/>',
+    tablet: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M11 18h2"/>',
+    tv: '<rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M8 20.5h8M12 17v3.5"/>',
+    headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6.5" rx="1.5"/><rect x="16.5" y="14" width="4" height="6.5" rx="1.5"/>',
+    watch: '<rect x="6.5" y="6.5" width="11" height="11" rx="3"/><path d="M9 6.5 9.6 3h4.8l.6 3.5M9 17.5l.6 3.5h4.8l.6-3.5M12 9.5V12l1.5 1"/>',
+    fridge: '<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9.5h12M9 5.5v2M9 12.5v3"/>',
+    gamepad: '<path d="M7 8h10a4 4 0 0 1 4 4.4l-.5 3.6a2.5 2.5 0 0 1-4.3 1.3L14.5 15h-5l-1.7 2.3a2.5 2.5 0 0 1-4.3-1.3L3 12.4A4 4 0 0 1 7 8Z"/><path d="M7.5 11v3M6 12.5h3M15.5 12h.01M17.5 13.5h.01"/>',
     truck: '<path d="M3 6.5h11v9H3zM14 9.5h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   };
   return (name, size = 22, sw = 1.7) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;

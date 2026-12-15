@@ -14,8 +14,8 @@ def add_months(d: date, n: int) -> date:
     return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
 
 
-def final_price(base: int, storages: list, storage: str) -> int:
-    return base + storages.index(storage) * STORAGE_STEP
+def final_price(base: int, storages: list, storage: str, step: int = STORAGE_STEP) -> int:
+    return base + storages.index(storage) * step
 
 
 def calc(price: int, months: int, down_pct: int) -> dict:

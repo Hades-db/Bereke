@@ -1,19 +1,14 @@
 /* Demo-режим: полная эмуляция API в браузере (localStorage). Включается автоматически,
    если бэкенд недоступен (например, статический хостинг) — для презентаций без сервера. */
 const Mock = (() => {
-  const KEY = 'bereke_mock_v2', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
-  const SEED = [
-    ['Apple', 'iPhone 16 Pro', 124900, ['128 ГБ', '256 ГБ', '512 ГБ', '1 ТБ'], 10, [['Desert Titanium', '#C8A68A'], ['Natural Titanium', '#BDB6AA'], ['Black Titanium', '#3B3B3D']]],
-    ['Apple', 'iPhone 15', 79900, ['128 ГБ', '256 ГБ', '512 ГБ'], 9, [['Black', '#2E3035'], ['Blue', '#D5DEE6'], ['Pink', '#F2D9DA']]],
-    ['Samsung', 'Galaxy S24 Ultra', 108500, ['256 ГБ', '512 ГБ'], 8, [['Titanium Gray', '#7E7D79'], ['Titanium Black', '#2F3033'], ['Titanium Violet', '#4F4A5C']]],
-    ['Samsung', 'Galaxy A55 5G', 38900, ['128 ГБ', '256 ГБ'], 7, [['Awesome Navy', '#2B3445'], ['Awesome Lilac', '#CDBFE0'], ['Awesome Iceblue', '#C7DDEA']]],
-    ['Xiaomi', 'Xiaomi 14T Pro', 54500, ['256 ГБ', '512 ГБ'], 6, [['Titan Blue', '#3E5A7A'], ['Titan Black', '#2B2B2D'], ['Titan Gray', '#9A9C9E']]],
-    ['Xiaomi', 'Redmi Note 13 Pro+', 31900, ['256 ГБ', '512 ГБ'], 8, [['Moonlight White', '#EEECE8'], ['Midnight Black', '#232427'], ['Aurora Purple', '#9C86C7']]],
-  ];
+  const KEY = 'bereke_mock_v3', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
+  // Сгенерировано из backend/app/main.py (SEED_PRODUCTS, CATEGORIES): category, brand, name, price, variants, label, step, popular, colors
+  const SEED = [["phones", "Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], "Память", 10000, 10, [["Desert Titanium", "#C8A68A"], ["Natural Titanium", "#BDB6AA"], ["Black Titanium", "#3B3B3D"]]], ["phones", "Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 10000, 9, [["Black", "#2E3035"], ["Blue", "#D5DEE6"], ["Pink", "#F2D9DA"]]], ["phones", "Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], "Память", 10000, 8, [["Titanium Gray", "#7E7D79"], ["Titanium Black", "#2F3033"], ["Titanium Violet", "#4F4A5C"]]], ["phones", "Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], "Память", 5000, 7, [["Awesome Navy", "#2B3445"], ["Awesome Lilac", "#CDBFE0"], ["Awesome Iceblue", "#C7DDEA"]]], ["phones", "Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], "Память", 8000, 6, [["Titan Blue", "#3E5A7A"], ["Titan Black", "#2B2B2D"], ["Titan Gray", "#9A9C9E"]]], ["phones", "Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], "Память", 5000, 8, [["Moonlight White", "#EEECE8"], ["Midnight Black", "#232427"], ["Aurora Purple", "#9C86C7"]]], ["laptops", "Apple", "MacBook Air 13 M3", 109900, ["8/256 ГБ", "16/512 ГБ", "24/1 ТБ"], "Конфигурация", 25000, 9, [["Midnight", "#2E3642"], ["Starlight", "#E3DCD0"], ["Space Gray", "#7D7E80"]]], ["laptops", "ASUS", "Vivobook 15 OLED", 52900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 7000, 7, [["Quiet Blue", "#3A4A66"], ["Cool Silver", "#C9CCCF"]]], ["laptops", "Lenovo", "IdeaPad Slim 5", 64900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 8000, 6, [["Cloud Grey", "#8E9196"], ["Abyss Blue", "#2D3B55"]]], ["tablets", "Apple", "iPad Air 11 M2", 69900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 12000, 8, [["Space Gray", "#6E6F72"], ["Blue", "#9DB3C9"], ["Purple", "#C8B9D8"]]], ["tablets", "Samsung", "Galaxy Tab S9 FE", 36900, ["128 ГБ", "256 ГБ"], "Память", 6000, 6, [["Gray", "#6F7378"], ["Mint", "#BFE3D3"], ["Lavender", "#CFC4E6"]]], ["tv", "Samsung", "Crystal UHD DU8000", 42900, ["50\"", "55\"", "65\""], "Диагональ", 12000, 8, [["Black", "#1F2022"]]], ["tv", "LG", "OLED evo C4", 129900, ["48\"", "55\""], "Диагональ", 20000, 7, [["Dark Silver", "#3A3B3E"]]], ["tv", "Xiaomi", "TV A Pro 2025", 24900, ["43\"", "50\"", "55\""], "Диагональ", 6000, 7, [["Black", "#1E1F21"]]], ["audio", "Apple", "AirPods Pro 2", 24900, ["USB-C"], "Версия", 0, 9, [["White", "#F4F4F2"]]], ["audio", "Sony", "WH-1000XM5", 32900, ["Стандарт"], "Комплект", 0, 7, [["Black", "#2A2A2C"], ["Silver", "#D9D6CF"], ["Midnight Blue", "#2C3A55"]]], ["audio", "JBL", "Tune 770NC", 9900, ["Стандарт"], "Комплект", 0, 6, [["Black", "#232325"], ["Blue", "#3E63B6"], ["White", "#EDEDEB"]]], ["watches", "Apple", "Watch Series 10", 39900, ["42 мм", "46 мм"], "Размер", 3000, 8, [["Jet Black", "#26272A"], ["Rose Gold", "#E3C3B5"], ["Silver", "#D6D8DA"]]], ["watches", "Samsung", "Galaxy Watch7", 22900, ["40 мм", "44 мм"], "Размер", 2500, 6, [["Green", "#4E5B4C"], ["Cream", "#E8E2D6"], ["Silver", "#C9CBCD"]]], ["appliances", "Samsung", "Холодильник RB38", 59900, ["385 л"], "Объём", 0, 7, [["Нержавейка", "#B9BDC1"], ["Графит", "#5A5D62"], ["Белый", "#F2F2F0"]]], ["appliances", "LG", "Стиральная машина AI DD", 34900, ["7 кг", "9 кг"], "Загрузка", 6000, 7, [["Белый", "#F3F3F1"], ["Графит", "#4D5055"]]], ["appliances", "Dyson", "Пылесос V15 Detect", 54900, ["Absolute"], "Комплектация", 0, 6, [["Yellow/Nickel", "#D8B13A"]]], ["gaming", "Sony", "PlayStation 5 Slim", 46900, ["Digital", "с дисководом"], "Версия", 6000, 9, [["White", "#F2F2F0"]]], ["gaming", "Nintendo", "Switch OLED", 29900, ["64 ГБ"], "Память", 0, 7, [["Neon Red/Blue", "#E60012"], ["White", "#EDEDEB"]]]];
+  const CATS = [["phones", "Смартфоны"], ["laptops", "Ноутбуки"], ["tablets", "Планшеты"], ["tv", "Телевизоры"], ["audio", "Наушники и аудио"], ["watches", "Умные часы"], ["appliances", "Бытовая техника"], ["gaming", "Игровые консоли"]];
   const RU = { new: 'Новая', review: 'На проверке', approved: 'Одобрено', rejected: 'Отказ', signed: 'Подписано' };
   let db = JSON.parse(localStorage.getItem(KEY) || 'null') || {
     users: [{ id: 1, phone: ADMIN, name: 'Администратор Bereke', role: 'admin', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false }],
-    sessions: {}, products: SEED.map((s, i) => ({ id: i + 1, brand: s[0], name: s[1], price: s[2], storages: s[3], popular: s[4], color_name: s[5][0][0], color_hex: s[5][0][1], colors: s[5].map(([name, hex]) => ({ name, hex })), active: true })),
+    sessions: {}, products: SEED.map((s, i) => ({ id: i + 1, category: s[0], brand: s[1], name: s[2], price: s[3], storages: s[4], option_label: s[5], option_step: s[6], popular: s[7], color_name: s[8][0][0], color_hex: s[8][0][1], colors: s[8].map(([name, hex]) => ({ name, hex })), active: true })),
     apps: [], insts: [], otp: {},
   };
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
@@ -68,11 +63,12 @@ const Mock = (() => {
       const t = Math.random().toString(16).slice(2) + Date.now().toString(16); db.sessions[t] = u.id;
       return ok({ token: t, user: meOut(u) });
     }
-    if (method === 'GET' && path === '/products') return ok(db.products.filter((p) => p.active).sort((a, b) => b.popular - a.popular).map((p) => ({ ...p, colors: colorsOf(p) })));
+    if (method === 'GET' && path === '/categories') return ok(CATS.map(([id, name]) => ({ id, name, count: db.products.filter((p) => p.active && p.category === id).length })));
+    if (method === 'GET' && path === '/products') { const cat = new URLSearchParams(qs || '').get('category'); return ok(db.products.filter((p) => p.active && (!cat || p.category === cat)).sort((a, b) => b.popular - a.popular).map((p) => ({ ...p, colors: colorsOf(p) }))); }
     if (method === 'POST' && path === '/calc') {
       const p = db.products.find((x) => x.id === body.product_id);
       if (!p || !p.storages.includes(body.storage)) throw err(404, 'Товар не найден');
-      return calc(p.price + p.storages.indexOf(body.storage) * 10000, body.months, body.down_pct);
+      return calc(p.price + p.storages.indexOf(body.storage) * (p.option_step ?? 10000), body.months, body.down_pct);
     }
     const u = db.users.find((x) => x.id === db.sessions[token]);
     if (!u) throw err(401, 'Требуется авторизация');
@@ -93,7 +89,7 @@ const Mock = (() => {
       if (!body.employer || body.employer.trim().length < 2 || !(body.income > 0) || !body.contact || body.contact.trim().length < 3) throw err(422, 'Проверьте заполнение полей');
       const p = db.products.find((x) => x.id === body.product_id);
       if (!p || !p.storages.includes(body.storage)) throw err(404, 'Товар не найден');
-      const c = calc(p.price + p.storages.indexOf(body.storage) * 10000, body.months, body.down_pct);
+      const c = calc(p.price + p.storages.indexOf(body.storage) * (p.option_step ?? 10000), body.months, body.down_pct);
       const cn = colorsOf(p).map((c) => c.name), color = cn.includes(body.color) ? body.color : cn[0];
       const [pts, st, note] = score(body.income, c.monthly, c.total, u.credit_limit);
       const a = { id: db.apps.length + 1, number: `BR-${4901 + db.apps.length}-${String(new Date().getFullYear() % 100).padStart(2, '0')}`, user_id: u.id, product_id: p.id, price: c.price, color, device: `${p.name} ${body.storage}`, storage: body.storage,
@@ -142,7 +138,8 @@ const Mock = (() => {
     if (path === '/admin/products') {
       if (method === 'GET') return ok(db.products.map((p) => ({ ...p, colors: colorsOf(p) })));
       if (!body.brand || !body.name || !(body.price > 0) || !body.storages?.length) throw err(422, 'Проверьте заполнение полей');
-      const p = { id: db.products.length + 1, popular: 5, active: true, ...body }; db.products.push(p); return ok(p);
+      if (body.category && !CATS.some(([id]) => id === body.category)) throw err(422, 'Неизвестная категория');
+      const p = { id: db.products.length + 1, popular: 5, active: true, category: 'phones', option_label: 'Память', option_step: 10000, ...body }; db.products.push(p); return ok(p);
     }
     if (method === 'PUT' && (m = path.match(/^\/admin\/products\/(\d+)$/))) { const p = db.products.find((x) => x.id === +m[1]); Object.assign(p, body, { id: p.id }); return ok(p); }
     if (path === '/admin/clients') return ok(db.users.filter((x) => x.role === 'client').reverse().map((x) => ({ id: x.id, name: x.name, phone: phoneFmt(x.phone), credit_limit: x.credit_limit })));

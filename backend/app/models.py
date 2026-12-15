@@ -47,12 +47,15 @@ class Otp(Base):
 class Product(Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), default="phones", index=True)
     brand: Mapped[str] = mapped_column(String(40))
     name: Mapped[str] = mapped_column(String(80))
     price: Mapped[int] = mapped_column(Integer)
     color_name: Mapped[str] = mapped_column(String(40))
     color_hex: Mapped[str] = mapped_column(String(9))
-    storages: Mapped[list] = mapped_column(JSON)
+    storages: Mapped[list] = mapped_column(JSON)  # варианты товара (память, диагональ, объём ...)
+    option_label: Mapped[str] = mapped_column(String(30), default="Память")
+    option_step: Mapped[int] = mapped_column(Integer, default=10000)  # доплата за каждый следующий вариант
     colors: Mapped[list] = mapped_column(JSON, default=list)  # [{"name": .., "hex": ..}]
     popular: Mapped[int] = mapped_column(Integer, default=5)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

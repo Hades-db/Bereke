@@ -15,7 +15,7 @@
 <script src="mock.js"></script>
 <script src="api.js"></script>
 <script>
-const A = { stats: null, apps: [], products: [], clients: [], filter: '', otp: false, dev: '', err: '' };
+const A = { stats: null, apps: [], products: [], clients: [], cats: [], catFilter: '', filter: '', otp: false, dev: '', err: '' };
 const $ = (id) => document.getElementById(id);
 const run = async (fn) => { try { A.err = ''; await fn(); } catch (e) { A.err = e.message; } view(); };
 const badge = (s, ru) => `<span class="badge ${s === 'approved' || s === 'signed' ? 'badge-green' : s === 'rejected' ? 'badge-red' : 'badge-amber'}">${esc(ru)}</span>`;
@@ -23,9 +23,9 @@ const badge = (s, ru) => `<span class="badge ${s === 'approved' || s === 'signed
 async function load() {
   if (!API.token) return view();
   try {
-    [A.stats, A.apps, A.products, A.clients] = await Promise.all([
+    [A.stats, A.apps, A.products, A.clients, A.cats] = await Promise.all([
       API.get('/admin/stats'), API.get('/admin/applications' + (A.filter ? '?status=' + A.filter : '')),
-      API.get('/admin/products'), API.get('/admin/clients')]);
+      API.get('/admin/products'), API.get('/admin/clients'), API.get('/categories')]);
   } catch (e) { if (/авториз|сотрудник/i.test(e.message)) { API.setToken(''); A.err = e.message; } else A.err = e.message; }
   view();
 }
@@ -39,7 +39,7 @@ function view() {
   $('root').innerHTML = `<div class="admin-shell">
   <aside class="side"><div class="logo">${LOGO}Bereke</div>
     <a href="#apps" class="on">${I('doc', 18)}Заявки ${n('review') ? `<span class="badge badge-amber" style="margin-left:auto;height:20px">${n('review')}</span>` : ''}</a>
-    <a href="#catalog">${I('phone', 18)}Каталог</a><a href="#clients">${I('user', 18)}Клиенты и лимиты</a>
+    <a href="#catalog">${I('grid', 18)}Каталог техники</a><a href="#clients">${I('user', 18)}Клиенты и лимиты</a>
     <a href="index.html">${I('grid', 18)}Клиентское приложение</a>
     <div class="who">Администратор<br><a href="#" style="padding:6px 0 0;color:#8FA197" onclick="API.setToken('');A.stats=null;view();return false">Выйти</a></div></aside>
   <main class="admin-wrap">
@@ -60,13 +60,15 @@ function view() {
       <td>${a.kyc === 'Проверен' ? `<span class="badge badge-green">${I('check', 12, 3)}Проверен</span>` : `<span class="badge badge-gray">Нет</span>`}</td>
       <td>${badge(a.status, a.status_ru)}</td>
       <td style="white-space:nowrap">${a.status === 'review' ? `<button class="btn btn-primary btn-sm" onclick="decide(${a.id},'approve')">Одобрить</button> <button class="btn btn-outline btn-sm" onclick="decide(${a.id},'reject')">Отклонить</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="padding:28px 10px;text-align:center">Заявок пока нет — оформите рассрочку в клиентском приложении</td></tr>'}</table></div></div>
-  <div class="card" id="catalog"><div class="card-head"><h3>Каталог · ${A.products.filter((p) => p.active).length} на витрине</h3></div>
-    <div class="table-wrap"><table><tr><th></th><th>Модель</th><th>Цена</th><th>Цвета</th><th>Память</th><th>Витрина</th></tr>
-    ${A.products.map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}"><td style="width:44px">${Art.render(p, 44)}</td><td><b>${esc(p.brand)} ${esc(p.name)}</b></td><td class="num">${fmt(p.price)}</td>
-      <td>${(p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }]).map((c) => `<span title="${esc(c.name)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:4px;vertical-align:-2px;background:${esc(c.hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>`).join('')}<div class="sub">${esc((p.colors && p.colors.length ? p.colors : [{ name: p.color_name }]).map((c) => c.name).join(', '))}</div></td><td>${esc(p.storages.join(' / '))}</td>
+  <div class="card" id="catalog"><div class="card-head"><h3>Каталог · ${A.products.filter((p) => p.active).length} на витрине · ${A.cats.length} категорий</h3>
+    <select class="select-mini" onchange="A.catFilter=this.value;view()"><option value="">Все категории</option>${A.cats.map((c) => `<option value="${c.id}" ${A.catFilter === c.id ? 'selected' : ''}>${esc(c.name)} (${A.products.filter((p) => p.category === c.id).length})</option>`).join('')}</select></div>
+    <div class="table-wrap"><table><tr><th></th><th>Модель</th><th>Категория</th><th>Цена</th><th>Цвета</th><th>Варианты</th><th>Витрина</th></tr>
+    ${A.products.filter((p) => !A.catFilter || p.category === A.catFilter).map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}"><td style="width:56px;text-align:center">${Art.render(p, 40, 'back', 52)}</td><td><b>${esc(p.brand)} ${esc(p.name)}</b></td>
+      <td><span class="badge badge-gray">${esc((A.cats.find((c) => c.id === p.category) || {}).name || p.category)}</span></td><td class="num">${fmt(p.price)}</td>
+      <td>${(p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }]).map((c) => `<span title="${esc(c.name)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:4px;vertical-align:-2px;background:${esc(c.hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>`).join('')}<div class="sub">${esc((p.colors && p.colors.length ? p.colors : [{ name: p.color_name }]).map((c) => c.name).join(', '))}</div></td><td>${esc(p.storages.join(' / '))}<div class="sub">${esc(p.option_label || 'Память')}${p.option_step ? ` · +${fmt(p.option_step)} за шаг` : ''}</div></td>
       <td><button class="btn btn-outline btn-sm" onclick="toggleProduct(${p.id})">${p.active ? 'Скрыть' : 'Показать'}</button></td></tr>`).join('')}</table></div>
-    <div class="row-form"><input class="input" id="np_brand" placeholder="Бренд"><input class="input" id="np_name" placeholder="Модель"><input class="input" id="np_price" type="number" placeholder="Цена, сом">
-      <input class="input" id="np_color" placeholder="Цвет"><input class="input" id="np_hex" type="color" value="#27272A" style="padding:4px"><input class="input" id="np_st" placeholder="128 ГБ, 256 ГБ">
+    <div class="row-form"><select class="input" id="np_cat">${A.cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><input class="input" id="np_brand" placeholder="Бренд"><input class="input" id="np_name" placeholder="Модель"><input class="input" id="np_price" type="number" placeholder="Цена, сом">
+      <input class="input" id="np_color" placeholder="Цвет"><input class="input" id="np_hex" type="color" value="#27272A" style="padding:4px"><input class="input" id="np_st" placeholder="Варианты: 55&quot;, 65&quot;"><input class="input" id="np_lbl" placeholder="Название: Диагональ">
       <button class="btn btn-primary btn-sm" style="height:40px" onclick="addProduct()">Добавить</button></div></div>
   <div class="card" id="clients"><div class="card-head"><h3>Клиенты и лимиты</h3></div>
     <div class="table-wrap"><table><tr><th>Клиент</th><th>Телефон</th><th>Лимит, сом</th><th></th></tr>
@@ -95,7 +97,7 @@ const decide = (id, d) => run(async () => { await API.post(`/admin/applications/
 const toggleProduct = (id) => run(async () => { const p = A.products.find((x) => x.id === id); await API.put('/admin/products/' + id, { ...p, active: !p.active }); await load(); });
 const setLimit = (id) => run(async () => { await API.put(`/admin/clients/${id}/limit`, { credit_limit: Number($('lim_' + id).value) }); await load(); });
 const addProduct = () => run(async () => {
-  await API.post('/admin/products', { brand: $('np_brand').value, name: $('np_name').value, price: Number($('np_price').value),
+  await API.post('/admin/products', { category: $('np_cat').value, option_label: $('np_lbl').value || 'Вариант', brand: $('np_brand').value, name: $('np_name').value, price: Number($('np_price').value),
     color_name: $('np_color').value, color_hex: $('np_hex').value, storages: $('np_st').value.split(',').map((s) => s.trim()).filter(Boolean) });
   await load();
 });

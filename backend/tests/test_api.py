@@ -129,3 +129,13 @@ def test_over_limit_rejected(client):
         product_id=top["id"], storage=top["storages"][-1], months=24, down_pct=0,
         employer="Yy Co", income=500000, contact="123")).json()
     assert a.get("status") == "rejected", a
+
+
+def test_categories(client):
+    cats = client.get("/api/categories").json()
+    assert len(cats) == 8 and all(c["count"] > 0 for c in cats)
+    tvs = client.get("/api/products?category=tv").json()
+    assert tvs and all(p["category"] == "tv" and p["option_label"] == "Диагональ" for p in tvs)
+    tv = tvs[0]
+    big = client.post("/api/calc", json=dict(product_id=tv["id"], storage=tv["storages"][1], months=12)).json()
+    assert big["price"] == tv["price"] + tv["option_step"]
