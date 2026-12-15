@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bereke — CRM</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="admin">
+<div class="admin-wrap" id="root"></div>
+<script src="/static/api.js"></script>
+<script>
+const A = { stats: null, apps: [], products: [], clients: [], filter: '', otp: false, dev: '', err: '' };
+const $ = (id) => document.getElementById(id);
+const run = async (fn) => { try { A.err = ''; await fn(); } catch (e) { A.err = e.message; } view(); };
+const badge = (s, ru) => `<span class="badge ${s === 'approved' || s === 'signed' ? 'badge-green' : s === 'rejected' ? 'badge-red' : 'badge-amber'}">${esc(ru)}</span>`;
+
+async function load() {
+  if (!API.token) return view();
+  try {
+    [A.stats, A.apps, A.products, A.clients] = await Promise.all([
+      API.get('/admin/stats'), API.get('/admin/applications' + (A.filter ? '?status=' + A.filter : '')),
+      API.get('/admin/products'), API.get('/admin/clients')]);
+  } catch (e) { if (/авториз|сотрудник/i.test(e.message)) { API.setToken(''); A.err = e.message; } else A.err = e.message; }
+  view();
+}
+function view() {
+  if (!API.token) return $('root').innerHTML = loginView();
+  const s = A.stats; if (!s) return;
+  const n = (k) => s.applications[k] || 0;
+  $('root').innerHTML = `
+  <div class="admin-top"><div class="brand-row"><span class="brand-name">Bereke</span><span class="badge badge-green">CRM</span></div>
+    <button class="btn btn-outline btn-sm" onclick="API.setToken('');A.stats=null;view()">Выйти</button></div>
+  ${A.err ? `<div class="err">${esc(A.err)}</div>` : ''}
+  <div class="stat-grid">
+    <div class="stat-card"><div style="font-size:12px;color:var(--text-muted)">Выдано рассрочек</div><div class="stat-val">${fmt(s.issued_total)}</div></div>
+    <div class="stat-card"><div style="font-size:12px;color:var(--text-muted)">Просрочка (NPL)</div><div class="stat-val" style="color:var(--accent)">${s.npl_pct}%</div></div>
+    <div class="stat-card"><div style="font-size:12px;color:var(--text-muted)">Ждут проверки</div><div class="stat-val">${n('review')}</div></div>
+    <div class="stat-card"><div style="font-size:12px;color:var(--text-muted)">Остаток к получению</div><div class="stat-val">${fmt(s.outstanding)}</div></div>
+  </div>
+  <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3>Заявки (${A.apps.length})</h3>
+    <select class="select-mini" onchange="A.filter=this.value;load()">${[['', 'Все'], ['review', 'На проверке'], ['approved', 'Одобрено'], ['signed', 'Подписано'], ['rejected', 'Отказ']].map(([v, l]) => `<option value="${v}" ${A.filter === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <table><tr><th>№</th><th>Клиент</th><th>Устройство</th><th>Сумма</th><th>Скоринг</th><th>KYC</th><th>Статус</th><th></th></tr>
+    ${A.apps.map((a) => `<tr><td>${esc(a.number)}</td><td><strong>${esc(a.client)}</strong><br><span style="color:var(--text-muted);font-size:12px">${esc(a.phone)}</span></td>
+      <td>${esc(a.device)}<br><span style="color:var(--text-muted);font-size:12px">${a.months} мес. • ${esc(a.employer)}, ${fmt(a.income)}</span></td>
+      <td class="num">${fmt(a.total)}</td><td>${a.score}<br><span style="color:var(--text-muted);font-size:11px">${esc(a.score_note)}</span></td><td>${esc(a.kyc)}</td><td>${badge(a.status, a.status_ru)}</td>
+      <td>${a.status === 'review' ? `<button class="btn btn-primary btn-sm" onclick="decide(${a.id},'approve')">Одобрить</button> <button class="btn btn-outline btn-sm" onclick="decide(${a.id},'reject')">Отклонить</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" style="color:var(--text-muted)">Заявок нет</td></tr>'}</table></div>
+  <div class="card"><h3 style="margin-bottom:8px">Каталог (${A.products.filter((p) => p.active).length} активных)</h3>
+    <table><tr><th>Модель</th><th>Цена</th><th>Цвет</th><th>Память</th><th>Витрина</th></tr>
+    ${A.products.map((p) => `<tr><td>${esc(p.brand)} ${esc(p.name)}</td><td class="num">${fmt(p.price)}</td><td>${esc(p.color_name)}</td><td>${esc(p.storages.join(', '))}</td>
+      <td><button class="btn btn-outline btn-sm" onclick="toggleProduct(${p.id})">${p.active ? 'Скрыть' : 'Показать'}</button></td></tr>`).join('')}</table>
+    <div class="row-form"><input class="input" id="np_brand" placeholder="Бренд"><input class="input" id="np_name" placeholder="Модель"><input class="input" id="np_price" type="number" placeholder="Цена, сом">
+      <input class="input" id="np_color" placeholder="Цвет"><input class="input" id="np_hex" type="color" value="#27272A" style="padding:4px"><input class="input" id="np_st" placeholder="128 ГБ, 256 ГБ">
+      <button class="btn btn-primary btn-sm" onclick="addProduct()">+ Добавить</button></div></div>
+  <div class="card"><h3 style="margin-bottom:8px">Клиенты и лимиты</h3>
+    <table><tr><th>Клиент</th><th>Телефон</th><th>Лимит, сом</th><th></th></tr>
+    ${A.clients.map((c) => `<tr><td>${esc(c.name || '—')}</td><td>${esc(c.phone)}</td><td><input class="input" id="lim_${c.id}" type="number" value="${c.credit_limit}" style="width:140px;padding:6px"></td>
+      <td><button class="btn btn-outline btn-sm" onclick="setLimit(${c.id})">Сохранить</button></td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--text-muted)">Клиентов пока нет</td></tr>'}</table></div>`;
+}
+function loginView() {
+  return `<div style="max-width:380px;margin:80px auto"><div class="card"><h3 style="margin-bottom:6px">Вход для сотрудников</h3>
+    <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px">Демо-аккаунт: +996 555 000 000</p>
+    ${A.err ? `<div class="err">${esc(A.err)}</div>` : ''}
+    <input class="input" id="ph" value="+996 555 000 000" style="margin-bottom:10px">
+    ${A.otp ? `<input class="input" id="cd" value="${esc(A.dev)}" maxlength="4" placeholder="Код" style="margin-bottom:10px;text-align:center;letter-spacing:6px;font-weight:700"><button class="btn btn-primary" style="width:100%" onclick="login()">Войти</button>`
+      : `<button class="btn btn-primary" style="width:100%" onclick="reqOtp()">Получить код</button>`}</div></div>`;
+}
+const reqOtp = () => run(async () => { const r = await API.post('/auth/request-otp', { phone: $('ph').value }); A.otp = true; A.dev = r.dev_code || ''; });
+async function login() {
+  try {
+    const ph = $('ph').value, r = await API.post('/auth/verify', { phone: ph, code: $('cd').value });
+    if (r.user.role !== 'admin') throw new Error('Только для сотрудников Bereke');
+    API.setToken(r.token); A.otp = false; A.err = ''; load();
+  } catch (e) { A.err = e.message; view(); }
+}
+const decide = (id, d) => run(async () => { await API.post(`/admin/applications/${id}/${d}`); await load(); });
+const toggleProduct = (id) => run(async () => { const p = A.products.find((x) => x.id === id); await API.put('/admin/products/' + id, { ...p, active: !p.active }); await load(); });
+const setLimit = (id) => run(async () => { await API.put(`/admin/clients/${id}/limit`, { credit_limit: Number($('lim_' + id).value) }); await load(); });
+const addProduct = () => run(async () => {
+  await API.post('/admin/products', { brand: $('np_brand').value, name: $('np_name').value, price: Number($('np_price').value),
+    color_name: $('np_color').value, color_hex: $('np_hex').value, storages: $('np_st').value.split(',').map((s) => s.trim()).filter(Boolean) });
+  await load();
+});
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+import io
+import os
+import tempfile
+
+os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/t.db"
+os.environ["UPLOAD_DIR"] = tempfile.mkdtemp()
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app import services
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def login(c, phone):
+    code = c.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
+    r = c.post("/api/auth/verify", json={"phone": phone, "code": code})
+    assert r.status_code == 200
+    return {"Authorization": "Bearer " + r.json()["token"]}
+
+
+def test_calc_rules():
+    assert services.calc(89900, 12, 0)["overpayment"] == 0
+    c = services.calc(100000, 24, 0)
+    assert c["overpayment"] == 12000 and c["monthly"] == 4667
+    with pytest.raises(ValueError):
+        services.calc(1000, 5, 0)
+
+
+def test_schedule_sums():
+    rows = services.build_schedule(__import__("datetime").date(2026, 1, 31), 6, 100000, 10000)
+    assert sum(r["amount"] for r in rows) == 90000
+    assert rows[0]["due_date"].isoformat() == "2026-02-28"
+
+
+def test_auth_wrong_code_and_unauth(client):
+    client.post("/api/auth/request-otp", json={"phone": "+996700111222"})
+    r = client.post("/api/auth/verify", json={"phone": "+996700111222", "code": "abcd"})
+    assert r.status_code == 400
+    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/admin/stats").status_code == 401
+
+
+def test_full_flow(client):
+    h = login(client, "+996 700 123 456")
+    client.patch("/api/me", json={"name": "Азамат Токтогулов"}, headers=h)
+    prods = client.get("/api/products").json()
+    pid = prods[0]["id"]
+
+    # KYC required
+    body = dict(product_id=pid, storage=prods[0]["storages"][0], months=12, down_pct=0,
+                employer="Ала-Тоо", income=65000, contact="+996 550 987 654")
+    assert client.post("/api/applications", json=body, headers=h).status_code == 400
+    img = {"file": ("a.jpg", io.BytesIO(b"\xff\xd8fake"), "image/jpeg")}
+    client.post("/api/kyc/id", files=img, headers=h)
+    img = {"file": ("b.jpg", io.BytesIO(b"\xff\xd8fake"), "image/jpeg")}
+    assert client.post("/api/kyc/selfie", files=img, headers=h).json()["kyc_selfie"]
+
+    a = client.post("/api/applications", json=body, headers=h).json()
+    assert a["status"] == "approved" and a["monthly"] == 7492
+
+    # sign with wrong then right code
+    code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
+    wrong = "0000" if code != "0000" else "1111"
+    assert client.post(f"/api/applications/{a['id']}/sign", json={"code": wrong}, headers=h).status_code == 400
+    inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    assert inst["months_total"] == 12 and inst["months_paid"] == 0
+
+    # another user can't touch it
+    h2 = login(client, "+996 700 999 888")
+    assert client.post(f"/api/installments/{inst['id']}/pay", headers=h2).status_code == 404
+
+    r = client.post(f"/api/installments/{inst['id']}/pay", headers=h).json()
+    assert r["months_paid"] == 1
+    r = client.post(f"/api/installments/{inst['id']}/pay-early", headers=h).json()
+    assert r["status"] == "Погашена" and r["remaining"] == 0
+    assert client.post(f"/api/installments/{inst['id']}/pay", headers=h).status_code == 400
+
+
+def test_scoring_review_and_admin(client):
+    h = login(client, "+996 555 111 000")
+    client.patch("/api/me", json={"name": "Бекзат Исаков"}, headers=h)
+    for k in ("id", "selfie"):
+        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
+    pid = client.get("/api/products").json()[0]["id"]
+    # income 20000 -> monthly 7492 = 37% -> manual review
+    a = client.post("/api/applications", headers=h, json=dict(
+        product_id=pid, storage="128 ГБ", months=12, down_pct=0, employer="X Co", income=20000, contact="123")).json()
+    assert a["status"] == "review"
+
+    assert client.get("/api/admin/stats", headers=h).status_code == 403
+    adm = login(client, "+996555000000")
+    r = client.post(f"/api/admin/applications/{a['id']}/approve", headers=adm).json()
+    assert r["status"] == "approved" and r["kyc"] == "Проверен"
+    assert client.post(f"/api/admin/applications/{a['id']}/reject", headers=adm).status_code == 400
+    stats = client.get("/api/admin/stats", headers=adm).json()
+    assert "npl_pct" in stats
+
+    p = client.post("/api/admin/products", headers=adm, json=dict(
+        brand="Apple", name="iPhone 16", price=96900, color_name="Ультрамарин", color_hex="#3B82F6",
+        storages=["128 ГБ"])).json()
+    assert any(x["id"] == p["id"] for x in client.get("/api/products").json())
+    cid = client.get("/api/admin/clients", headers=adm).json()[0]["id"]
+    assert client.put(f"/api/admin/clients/{cid}/limit", json={"credit_limit": 200000}, headers=adm).status_code == 200
+
+
+def test_over_limit_rejected(client):
+    h = login(client, "+996 777 000 111")
+    client.patch("/api/me", json={"name": "Тест Клиент"}, headers=h)
+    for k in ("id", "selfie"):
+        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
+    prods = client.get("/api/products").json()
+    top = max(prods, key=lambda p: p["price"])
+    a = client.post("/api/applications", headers=h, json=dict(
+        product_id=top["id"], storage=top["storages"][-1], months=24, down_pct=0,
+        employer="Yy Co", income=500000, contact="123")).json()
+    assert a.get("status") == "rejected", a
