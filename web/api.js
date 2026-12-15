@@ -29,3 +29,19 @@ const API = {
 const fmt = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' сом';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fdate = (iso) => (iso ? iso.split('-').reverse().join('.') : '—');
+
+/* Тема оформления: auto (как в системе) | light | dark — общая для клиента и CRM */
+const Theme = {
+  media: window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : { matches: false, addEventListener() {} },
+  mode() { return localStorage.getItem('bereke_theme') || 'auto'; },
+  isDark() { return document.documentElement.dataset.theme === 'dark'; },
+  apply() {
+    const m = this.mode(), dark = m === 'dark' || (m === 'auto' && this.media.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = dark ? '#181C20' : '#FFFFFF';
+  },
+  set(m) { localStorage.setItem('bereke_theme', m); this.apply(); document.dispatchEvent(new Event('bereke-theme')); },
+  toggle() { this.set(this.isDark() ? 'light' : 'dark'); },
+};
+Theme.media.addEventListener('change', () => { if (Theme.mode() === 'auto') { Theme.apply(); document.dispatchEvent(new Event('bereke-theme')); } });
+Theme.apply();

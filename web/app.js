@@ -85,6 +85,7 @@ function render() {
 const navbar = (t, { sub = '', backBtn = true, right = '' } = {}) => `<div class="navbar"><div class="l">${backBtn ? `<button class="nbtn" onclick="back()">${I('left', 22, 2)}</button>` : ''}</div>
   <div class="ttl"><h1>${esc(t)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><div class="r">${right}</div></div>`;
 const bellBtn = () => `<button class="nbtn" onclick="openSheet('notifSheet')">${I('bell', 21)}${S.notifSeen ? '' : '<span class="pip"></span>'}</button>`;
+const themeBtn = () => `<button class="nbtn" title="Тема оформления" onclick="Theme.toggle()">${I(Theme.isDark() ? 'sun' : 'moon', 20)}</button>`;
 const chatBtn = () => `<button class="nbtn" onclick="openChat()">${I('chat', 21)}</button>`;
 
 /* ---------- OTP inputs ---------- */
@@ -161,7 +162,7 @@ function homeView() {
     approved: ['check', 'badge-solid', 'Одобрено', 'Подпишите договор', `${a.device} · ${fmt(a.monthly)}/мес`],
     rejected: ['xcircle', 'badge-red', 'Отказ', `Заявка ${a.number}`, a.score_note],
   })[a.status] : d ? ['docs', 'badge-gray', 'Черновик', 'Продолжите оформление', `${d.product.name} ${d.storage} · ${fmt(d.calc.monthly)}/мес`] : null;
-  return `<div class="homebar">${Brand.logo(28)}<div class="hbtns" style="display:flex">${chatBtn()}${bellBtn()}</div></div>
+  return `<div class="homebar">${Brand.logo(28)}<div class="hbtns" style="display:flex">${themeBtn()}${chatBtn()}${bellBtn()}</div></div>
   <div class="hello"><div class="h">Саламатсызбы${first ? ', ' + esc(first) : ''}!</div><div class="subtitle">Любая техника в рассрочку — без переплаты и визита в банк</div></div>
   <div class="sec">
     <div class="limit-hero"><div class="orn">${Brand.mark(120, '#fff')}</div><div class="k">Ваш лимит рассрочки</div><div class="v num">${fmt(available())}</div>
@@ -256,7 +257,7 @@ function flowView() {
   const a = S.application, d = S.draft;
   if (S.scoring) return scoringView();
   if (a && a.status === 'approved') return contractView(a);
-  if (a && a.status === 'review') return `${navbar('Заявка')}<div class="status-hero"><div class="circle" style="background:var(--accent-50);color:#B45309">${I('clock', 34, 1.8)}</div>
+  if (a && a.status === 'review') return `${navbar('Заявка')}<div class="status-hero"><div class="circle" style="background:var(--accent-50);color:var(--amber-ink)">${I('clock', 34, 1.8)}</div>
     <h2>Заявка на рассмотрении</h2><p>${esc(a.device)} · ${fmt(a.monthly)}/мес<br>Специалист проверит данные в течение 15 минут. Мы пришлём уведомление.</p></div>
     <div class="sec"><div class="list"><div class="li"><span class="grow muted">Номер заявки</span><b>${esc(a.number)}</b></div><div class="li"><span class="grow muted">Скоринг</span><span>${esc(a.score_note)}</span></div></div>
     <button class="btn btn-tinted" onclick="act(loadUser)">${I('refresh', 18, 2)}Обновить статус</button></div>`;
@@ -451,6 +452,9 @@ function profileView() {
     <div class="card"><div style="font-size:15px;font-weight:700">Ваш лимит: <span class="num">${fmt(m.credit_limit)}</span></div>
       <div class="progress" style="margin-top:10px"><i style="width:${Math.min(100, used / m.credit_limit * 100)}%"></i></div>
       <div class="cc-prog" style="margin-top:6px"><span class="muted">Использовано ${fmt(used)}</span><span>Доступно ${fmt(available())}</span></div></div>
+    <div class="card"><div style="font-size:14px;font-weight:600;margin-bottom:10px">Оформление</div>
+      <div class="theme-seg">${[['auto', 'auto', 'Авто'], ['light', 'sun', 'Светлая'], ['dark', 'moon', 'Тёмная']].map(([m, ic, l]) => `<button class="${Theme.mode() === m ? 'on' : ''}" onclick="Theme.set('${m}')">${I(ic, 16, 1.8)}${l}</button>`).join('')}</div>
+      <div class="subtitle" style="margin-top:8px">«Авто» — как в настройках телефона</div></div>
     <div class="list">
       ${li('docs', 'Мои договоры', active ? `<span class="badge badge-green">${active} ${plural(active, 'активный', 'активных', 'активных')}</span>` : `${S.installments.length}`, "goTab('payments')")}
       ${li('card', 'Привязанные карты', esc(m.card.split(' ')[0]) + ', Visa', 'changeCard()')}
@@ -504,14 +508,15 @@ function openSheet(id) {
     $('notifList').innerHTML = `<div class="list">
       ${next ? item('calendar', 'var(--brand-50)', 'var(--brand)', 'Напоминание о платеже', `${fmt(next.next_amount)} по договору ${esc(next.number)} спишется ${dLong(next.next_date)}`, 'сейчас') : ''}
       ${S.application && S.application.status === 'approved' ? item('check', 'var(--brand-50)', 'var(--brand)', 'Заявка одобрена', 'Подпишите договор по SMS, чтобы получить покупку', 'сейчас') : ''}
-      ${item('shield', 'var(--accent-50)', '#B45309', 'Персональный лимит', `Вам доступно до ${fmt(S.me ? S.me.credit_limit : 150000)} без первого взноса`, 'вчера')}
-      ${item('percent', '#EEF0FF', '#5E6AD2', '0% на Samsung Galaxy', 'Рассрочка без переплаты на 12 месяцев до конца месяца', '2 дн')}</div>`;
+      ${item('shield', 'var(--accent-50)', 'var(--amber-ink)', 'Персональный лимит', `Вам доступно до ${fmt(S.me ? S.me.credit_limit : 150000)} без первого взноса`, 'вчера')}
+      ${item('percent', 'var(--violet-50)', 'var(--violet)', '0% на Samsung Galaxy', 'Рассрочка без переплаты на 12 месяцев до конца месяца', '2 дн')}</div>`;
     render();
   }
   $(id).classList.add('open');
 }
 function closeSheet(id) { $(id).classList.remove('open'); }
 
+document.addEventListener('bereke-theme', () => render());
 document.addEventListener('bereke-demo', () => {
   const b = document.createElement('div'); b.className = 'demo-badge';
   b.innerHTML = '<b>Демо</b><span>данные хранятся в браузере</span><a href="#" onclick="Mock.reset();return false">Сбросить</a><a href="admin.html">CRM →</a>';

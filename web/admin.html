@@ -7,6 +7,7 @@
 <meta name="theme-color" content="#146C43">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
+<script>(function(){try{var m=localStorage.getItem("bereke_theme")||"auto",d=m==="dark"||(m==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}})()</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="admin">
@@ -30,7 +31,7 @@ async function load() {
   view();
 }
 const LOGO = Brand.mark(28, '#3DDC97');
-const scoreColor = (v) => v >= 60 ? 'background:var(--brand-50);color:var(--brand)' : v >= 30 ? 'background:var(--accent-50);color:#B45309' : 'background:var(--danger-50);color:var(--danger)';
+const scoreColor = (v) => v >= 60 ? 'background:var(--brand-50);color:var(--brand)' : v >= 30 ? 'background:var(--accent-50);color:var(--amber-ink)' : 'background:var(--danger-50);color:var(--danger)';
 function view() {
   if (!API.token) return $('root').innerHTML = loginView();
   const s = A.stats; if (!s) return;
@@ -41,6 +42,7 @@ function view() {
     <a href="#apps" class="on">${I('doc', 18)}Заявки ${n('review') ? `<span class="badge badge-amber" style="margin-left:auto;height:20px">${n('review')}</span>` : ''}</a>
     <a href="#catalog">${I('grid', 18)}Каталог техники</a><a href="#clients">${I('user', 18)}Клиенты и лимиты</a>
     <a href="index.html">${I('grid', 18)}Клиентское приложение</a>
+    <a href="#" onclick="Theme.toggle();return false">${I(Theme.isDark() ? 'sun' : 'moon', 18)}${Theme.isDark() ? 'Светлая тема' : 'Тёмная тема'}</a>
     <div class="who">Администратор<br><a href="#" style="padding:6px 0 0;color:#8FA197" onclick="API.setToken('');A.stats=null;view();return false">Выйти</a></div></aside>
   <main class="admin-wrap">
   <div class="admin-top"><h1>Обзор портфеля</h1><button class="btn btn-outline btn-sm" onclick="load()">${I('refresh', 16, 2)}Обновить</button></div>
@@ -102,6 +104,7 @@ const addProduct = () => run(async () => {
   await load();
 });
 load();
+document.addEventListener('bereke-theme', () => view());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
