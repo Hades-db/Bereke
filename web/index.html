@@ -2,48 +2,47 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bereke — рассрочка на смартфоны</title>
-<meta name="theme-color" content="#146C43">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F3F3F6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Bereke — рассрочка на смартфоны</title>
 <link rel="stylesheet" href="style.css">
-<style>@media (max-width:480px){body{padding:0}.phone-frame{width:100vw;height:100vh;border-radius:0;box-shadow:none}.status-bar{display:none}}</style>
 </head>
 <body>
-<div class="phone-frame">
-  <div class="status-bar"><span>09:41</span><div class="notch"></div><span>5G 100%</span></div>
-  <div class="app-header">
-    <div class="brand-row" onclick="goTab('catalog')" style="cursor:pointer">
-      <svg width="28" height="28" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="16" fill="#146C43"/><path d="M32 14C26 22 25 30 32 38C39 30 38 22 32 14Z" fill="#D97706"/><path d="M15 32C15 43 23 49 31 49C31 39 24 33 15 32Z" fill="#fff"/><path d="M49 32C49 43 41 49 33 49C33 39 40 33 49 32Z" fill="#fff"/></svg>
-      <span class="brand-name">Bereke</span>
-    </div>
-    <div class="header-actions">
-      <button class="icon-btn" onclick="openSheet('notifSheet')">🔔<span class="badge-dot" id="notifDot"></span></button>
-      <button class="icon-btn" onclick="openSheet('chatSheet')">💬</button>
+<div class="device" id="device">
+  <div class="statusbar">
+    <span id="clock">9:41</span><div class="island"></div>
+    <div class="sys">
+      <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+      <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.3c2.4 0 4.6.9 6.2 2.5l1.2-1.2A10.4 10.4 0 0 0 8 .6 10.4 10.4 0 0 0 .6 3.6l1.2 1.2A8.7 8.7 0 0 1 8 2.3Zm0 3.4c1.5 0 2.9.6 3.9 1.6l1.2-1.2A7.2 7.2 0 0 0 8 4c-2 0-3.8.8-5.1 2.1l1.2 1.2c1-1 2.4-1.6 3.9-1.6Zm0 3.4c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.7c.4-.4.9-.6 1.5-.6Z"/></svg>
+      <svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="20" height="9" rx="2" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2Z" fill="currentColor" opacity=".45"/></svg>
     </div>
   </div>
-  <div class="screen-body" id="screen"></div>
-  <div class="tab-bar" id="tabBar">
-    <button class="tab-item active" data-tab="catalog" onclick="goTab('catalog')"><span class="tab-icon">📱</span><span>Каталог</span></button>
-    <button class="tab-item" data-tab="cart" onclick="goTab('cart')"><span class="tab-icon">🛒</span><span id="cartLabel">Заявка</span></button>
-    <button class="tab-item" data-tab="payments" onclick="goTab('payments')"><span class="tab-icon">📅</span><span>Платежи</span></button>
-    <button class="tab-item" data-tab="profile" onclick="goTab('profile')"><span class="tab-icon">👤</span><span>Профиль</span></button>
-  </div>
-  <div class="sheet-overlay" id="notifSheet" onclick="if(event.target.id==='notifSheet')closeSheet('notifSheet')"><div class="sheet">
-    <div class="sheet-head"><h3>Уведомления</h3><button class="btn btn-outline btn-sm" onclick="closeSheet('notifSheet')">Закрыть</button></div>
-    <div id="notifList"></div>
-  </div></div>
-  <div class="sheet-overlay" id="chatSheet" onclick="if(event.target.id==='chatSheet')closeSheet('chatSheet')"><div class="sheet">
-    <div class="sheet-head"><h3>Поддержка Bereke</h3><button class="btn btn-outline btn-sm" onclick="closeSheet('chatSheet')">Закрыть</button></div>
-    <div id="chatHistory" style="margin-bottom:12px;max-height:260px;overflow-y:auto"><div class="chat-msg chat-bot">Саламатсызбы! Подсказать по условиям рассрочки, документам или досрочному погашению?</div></div>
-    <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">
-      <button class="chip" onclick="chat('Какие нужны документы?')">Документы для KYC</button>
-      <button class="chip" onclick="chat('Как погасить досрочно?')">Досрочное погашение</button>
+  <main class="screen" id="screen"></main>
+  <nav class="tabbar" id="tabBar"></nav>
+  <div class="home-ind"></div>
+
+  <div class="sheet-overlay" id="notifSheet" onclick="if(event.target===this)closeSheet('notifSheet')">
+    <div class="sheet"><div class="grab"></div>
+      <div class="sheet-head"><span></span><h3>Уведомления</h3><button class="done" onclick="closeSheet('notifSheet')">Готово</button></div>
+      <div class="sheet-body" id="notifList"></div>
     </div>
-    <div style="display:flex;gap:8px"><input class="input" id="chatInput" placeholder="Напишите вопрос..." onkeydown="if(event.key==='Enter')chat()"><button class="btn btn-primary btn-sm" onclick="chat()">➤</button></div>
-  </div></div>
+  </div>
+  <div class="sheet-overlay" id="chatSheet" onclick="if(event.target===this)closeSheet('chatSheet')">
+    <div class="sheet"><div class="grab"></div>
+      <div class="sheet-head"><span></span><h3>Поддержка</h3><button class="done" onclick="closeSheet('chatSheet')">Готово</button></div>
+      <div class="chat-head"><div class="chat-ava" id="chatAva"></div><div><div style="font-weight:600;font-size:15px">Bereke</div><div class="online">● онлайн · отвечаем за 1 минуту</div></div></div>
+      <div class="chat-body" id="chatHistory"><div class="msg-time">Сегодня</div><div class="msg bot">Саламатсызбы! Я помощник Bereke. Подскажу по условиям рассрочки, документам или досрочному погашению.</div></div>
+      <div class="quick"><button onclick="chat('Какие нужны документы?')">Какие документы нужны?</button><button onclick="chat('Как погасить досрочно?')">Досрочное погашение</button><button onclick="chat('Где получить телефон?')">Где получить телефон?</button></div>
+      <div class="composer"><input id="chatInput" placeholder="Сообщение" onkeydown="if(event.key==='Enter')chat()"><button id="chatSend" onclick="chat()"></button></div>
+    </div>
+  </div>
 </div>
+<script src="art.js"></script>
 <script src="mock.js"></script>
 <script src="api.js"></script>
 <script src="app.js"></script>

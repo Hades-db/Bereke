@@ -1,4 +1,4 @@
-const C = 'bereke-v1', SHELL = ['index.html', 'admin.html', 'style.css', 'api.js', 'mock.js', 'app.js', 'icon.svg', 'manifest.webmanifest'];
+const C = 'bereke-v2', SHELL = ['index.html', 'admin.html', 'style.css', 'api.js', 'art.js', 'mock.js', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== C).map((x) => caches.delete(x))))));
 self.addEventListener('fetch', (e) => {
