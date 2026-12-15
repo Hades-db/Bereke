@@ -20,6 +20,8 @@ class User(Base):
     credit_limit: Mapped[int] = mapped_column(Integer, default=150000)
     kyc_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     kyc_selfie: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    kyc_id_back: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pin: Mapped[str | None] = mapped_column(String(14), nullable=True)  # персональный идентификационный номер КР
     card: Mapped[str] = mapped_column(String(60), default="Элкарт •••• 4821")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
@@ -51,6 +53,7 @@ class Product(Base):
     color_name: Mapped[str] = mapped_column(String(40))
     color_hex: Mapped[str] = mapped_column(String(9))
     storages: Mapped[list] = mapped_column(JSON)
+    colors: Mapped[list] = mapped_column(JSON, default=list)  # [{"name": .., "hex": ..}]
     popular: Mapped[int] = mapped_column(Integer, default=5)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -63,6 +66,7 @@ class Application(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     device: Mapped[str] = mapped_column(String(120))
     storage: Mapped[str] = mapped_column(String(20))
+    color: Mapped[str] = mapped_column(String(40), default="")
     price: Mapped[int] = mapped_column(Integer)
     months: Mapped[int] = mapped_column(Integer)
     down_pct: Mapped[int] = mapped_column(Integer)
@@ -79,6 +83,7 @@ class Application(Base):
     status: Mapped[str] = mapped_column(String(12), default="new")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     user: Mapped[User] = relationship()
+    product: Mapped[Product] = relationship()
     installment: Mapped["Installment | None"] = relationship(back_populates="application", uselist=False)
 
 

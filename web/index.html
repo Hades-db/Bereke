@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#F3F3F6">
+<meta name="theme-color" content="#FFFFFF">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="stage-title"><b>BEREKE</b><i></i>Мобильное приложение рассрочки в Кыргызстане</div>
 <div class="device" id="device">
   <div class="statusbar">
     <span id="clock">9:41</span><div class="island"></div>
@@ -32,13 +33,10 @@
       <div class="sheet-body" id="notifList"></div>
     </div>
   </div>
-  <div class="sheet-overlay" id="chatSheet" onclick="if(event.target===this)closeSheet('chatSheet')">
+  <div class="sheet-overlay" id="docSheet" onclick="if(event.target===this)closeSheet('docSheet')">
     <div class="sheet"><div class="grab"></div>
-      <div class="sheet-head"><span></span><h3>Поддержка</h3><button class="done" onclick="closeSheet('chatSheet')">Готово</button></div>
-      <div class="chat-head"><div class="chat-ava" id="chatAva"></div><div><div style="font-weight:600;font-size:15px">Bereke</div><div class="online">● онлайн · отвечаем за 1 минуту</div></div></div>
-      <div class="chat-body" id="chatHistory"><div class="msg-time">Сегодня</div><div class="msg bot">Саламатсызбы! Я помощник Bereke. Подскажу по условиям рассрочки, документам или досрочному погашению.</div></div>
-      <div class="quick"><button onclick="chat('Какие нужны документы?')">Какие документы нужны?</button><button onclick="chat('Как погасить досрочно?')">Досрочное погашение</button><button onclick="chat('Где получить телефон?')">Где получить телефон?</button></div>
-      <div class="composer"><input id="chatInput" placeholder="Сообщение" onkeydown="if(event.key==='Enter')chat()"><button id="chatSend" onclick="chat()"></button></div>
+      <div class="sheet-head"><span></span><h3>Договор</h3><button class="done" onclick="closeSheet('docSheet')">Готово</button></div>
+      <div class="sheet-body" id="docBody"></div>
     </div>
   </div>
 </div>

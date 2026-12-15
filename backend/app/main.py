@@ -39,10 +39,14 @@ def fmt_phone(p: str) -> str:
     return f"{p[:4]} {p[4:7]} {p[7:10]} {p[10:]}"
 
 
+def product_colors(p: Product) -> list[dict]:
+    return p.colors or [{"name": p.color_name, "hex": p.color_hex}]
+
+
 def product_out(p: Product) -> dict:
     return {
         "id": p.id, "brand": p.brand, "name": p.name, "price": p.price,
-        "color_name": p.color_name, "color_hex": p.color_hex,
+        "color_name": p.color_name, "color_hex": p.color_hex, "colors": product_colors(p),
         "storages": p.storages, "popular": p.popular, "active": p.active,
     }
 
@@ -92,7 +96,9 @@ def installment_out(inst: Installment) -> dict:
     unpaid = [p for p in inst.payments if not p.paid_at]
     nxt = unpaid[0] if unpaid else None
     return {
-        "id": inst.id, "number": a.number, "device": a.device,
+        "id": inst.id, "number": a.number, "device": a.device, "color": a.color,
+        "product": product_out(a.product), "price": a.price, "down_amount": a.down_amount,
+        "financed": round(a.total - a.down_amount),
         "total": round(a.total), "monthly": round(a.monthly),
         "months_total": len(inst.payments), "months_paid": paid_count(inst),
         "next_date": nxt.due_date.isoformat() if nxt else None,
@@ -112,7 +118,8 @@ STATUS_RU = {"new": "Новая", "review": "На проверке", "approved":
 
 def application_out(a: Application, admin: bool = False) -> dict:
     out = {
-        "id": a.id, "number": a.number, "device": a.device, "storage": a.storage,
+        "id": a.id, "number": a.number, "device": a.device, "storage": a.storage, "color": a.color,
+        "product_id": a.product_id, "price": a.price, "financed": round(a.total - a.down_amount),
         "months": a.months, "down_pct": a.down_pct, "down_amount": a.down_amount,
         "monthly": round(a.monthly), "overpayment": round(a.overpayment), "total": round(a.total),
         "status": a.status, "status_ru": STATUS_RU[a.status], "score_note": a.score_note,
@@ -121,7 +128,7 @@ def application_out(a: Application, admin: bool = False) -> dict:
     if admin:
         out.update({
             "client": a.user.name or "Без имени", "phone": fmt_phone(a.user.phone),
-            "kyc": "Проверен" if a.user.kyc_id and a.user.kyc_selfie else "Не пройден",
+            "kyc": "Проверен" if kyc_done(a.user) else "Не пройден", "pin": a.user.pin or "",
             "score": a.score, "employer": a.employer, "income": a.income, "contact": a.contact,
         })
     return out
@@ -158,16 +165,21 @@ def verify(body: VerifyIn, db: DB = Depends(get_db)):
     return {"token": token, "user": me_out(user)}
 
 
+def kyc_done(u: User) -> bool:
+    return bool(u.kyc_id and u.kyc_id_back and u.kyc_selfie)
+
+
 def me_out(u: User) -> dict:
     return {
         "id": u.id, "phone": fmt_phone(u.phone), "name": u.name, "role": u.role,
-        "credit_limit": u.credit_limit, "card": u.card,
-        "kyc_id": bool(u.kyc_id), "kyc_selfie": bool(u.kyc_selfie),
+        "credit_limit": u.credit_limit, "card": u.card, "pin": u.pin or "",
+        "kyc_id": bool(u.kyc_id), "kyc_id_back": bool(u.kyc_id_back), "kyc_selfie": bool(u.kyc_selfie),
     }
 
 
 class ProfileIn(BaseModel):
-    name: str = Field(min_length=2, max_length=120)
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    pin: str | None = Field(default=None, pattern=r"^[12]\d{13}$")
 
 
 @app.get("/api/me")
@@ -177,7 +189,10 @@ def me(user: User = Depends(current_user)):
 
 @app.patch("/api/me")
 def update_me(body: ProfileIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
-    user.name = body.name.strip()
+    if body.name is not None:
+        user.name = body.name.strip()
+    if body.pin is not None:
+        user.pin = body.pin
     db.commit()
     return me_out(user)
 
@@ -189,10 +204,13 @@ def change_card(user: User = Depends(current_user), db: DB = Depends(get_db)):
     return me_out(user)
 
 
+KYC_FIELDS = {"id": "kyc_id", "id_back": "kyc_id_back", "selfie": "kyc_selfie"}
+
+
 @app.post("/api/kyc/{kind}")
 async def upload_kyc(kind: str, file: UploadFile = File(...), user: User = Depends(current_user),
                      db: DB = Depends(get_db)):
-    if kind not in ("id", "selfie"):
+    if kind not in KYC_FIELDS:
         raise HTTPException(404, "Неизвестный тип документа")
     data = await file.read()
     if not data or len(data) > 8 * 1024 * 1024:
@@ -202,7 +220,7 @@ async def upload_kyc(kind: str, file: UploadFile = File(...), user: User = Depen
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     path = UPLOAD_DIR / f"{user.id}-{kind}-{uuid.uuid4().hex[:8]}"
     path.write_bytes(data)
-    setattr(user, "kyc_id" if kind == "id" else "kyc_selfie", str(path))
+    setattr(user, KYC_FIELDS[kind], str(path))
     db.commit()
     return me_out(user)
 
@@ -217,6 +235,7 @@ def products(db: DB = Depends(get_db)):
 class CalcIn(BaseModel):
     product_id: int
     storage: str
+    color: str | None = None
     months: int
     down_pct: int = 0
 
@@ -241,10 +260,10 @@ class ApplicationIn(CalcIn):
 
 @app.post("/api/applications")
 def create_application(body: ApplicationIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
-    if not (user.kyc_id and user.kyc_selfie):
-        raise HTTPException(400, "Сначала пройдите KYC: фото документа и селфи")
-    if not user.name:
-        raise HTTPException(400, "Укажите ФИО в профиле")
+    if not kyc_done(user):
+        raise HTTPException(400, "Загрузите обе стороны ID-карты и селфи с документом")
+    if not user.name or not user.pin:
+        raise HTTPException(400, "Укажите ФИО и ПИН как в паспорте")
     p = db.get(Product, body.product_id)
     if not p or not p.active or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
@@ -252,11 +271,13 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
         c = services.calc(services.final_price(p.price, p.storages, body.storage), body.months, body.down_pct)
     except ValueError as e:
         raise HTTPException(422, str(e))
+    colors = [c["name"] for c in product_colors(p)]
+    color = body.color if body.color in colors else colors[0]
     pts, decision, note = services.score(body.income, c["monthly"], c["total"], user.credit_limit)
     n = (db.scalar(select(func.count(Application.id))) or 0) + 1
     app_row = Application(
-        number=f"BRK-{date.today().year}-{n + 100:03d}", user_id=user.id, product_id=p.id,
-        device=f"{p.name} {body.storage}", storage=body.storage, price=c["price"], months=c["months"],
+        number=f"BR-{4900 + n}-{date.today().year % 100:02d}", user_id=user.id, product_id=p.id,
+        device=f"{p.name} {body.storage}", storage=body.storage, color=color, price=c["price"], months=c["months"],
         down_pct=c["down_pct"], down_amount=c["down_amount"], monthly=c["monthly"],
         overpayment=c["overpayment"], total=c["total"], employer=body.employer.strip(),
         income=body.income, contact=body.contact.strip(), score=pts, score_note=note, status=decision,
@@ -400,6 +421,11 @@ def admin_decide(app_id: int, decision: str, _: User = Depends(admin_user), db: 
     return application_out(a, admin=True)
 
 
+class ColorIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    hex: str = "#27272A"
+
+
 class ProductIn(BaseModel):
     brand: str = Field(min_length=1, max_length=40)
     name: str = Field(min_length=1, max_length=80)
@@ -407,6 +433,7 @@ class ProductIn(BaseModel):
     color_name: str
     color_hex: str = "#27272A"
     storages: list[str] = Field(min_length=1)
+    colors: list[ColorIn] = []
     popular: int = 5
     active: bool = True
 
@@ -456,20 +483,27 @@ def admin_set_limit(uid: int, body: LimitIn, _: User = Depends(admin_user), db: 
 
 
 # ---------- seed & static ----------
-SEED_PRODUCTS = [
-    ("Apple", "iPhone 15", 89900, "Чёрный титан", "#27272A", ["128 ГБ", "256 ГБ", "512 ГБ"], 10),
-    ("Apple", "iPhone 16 Pro", 124900, "Пустынный титан", "#C2A887", ["256 ГБ", "512 ГБ", "1 ТБ"], 9),
-    ("Samsung", "Galaxy S24 Ultra", 108500, "Серый", "#71717A", ["256 ГБ", "512 ГБ"], 8),
-    ("Samsung", "Galaxy A55 5G", 38900, "Лайм", "#BEF264", ["128 ГБ", "256 ГБ"], 7),
-    ("Xiaomi", "Xiaomi 14T Pro", 54500, "Синий", "#2563EB", ["256 ГБ", "512 ГБ"], 6),
-    ("Xiaomi", "Redmi Note 13 Pro+", 31900, "Белый", "#F4F4F5", ["256 ГБ", "512 ГБ"], 8),
+SEED_PRODUCTS = [  # brand, name, price, storages, popularity, colors
+    ("Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], 10,
+     [("Desert Titanium", "#C8A68A"), ("Natural Titanium", "#BDB6AA"), ("Black Titanium", "#3B3B3D")]),
+    ("Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], 9,
+     [("Black", "#2E3035"), ("Blue", "#D5DEE6"), ("Pink", "#F2D9DA")]),
+    ("Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], 8,
+     [("Titanium Gray", "#7E7D79"), ("Titanium Black", "#2F3033"), ("Titanium Violet", "#4F4A5C")]),
+    ("Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], 7,
+     [("Awesome Navy", "#2B3445"), ("Awesome Lilac", "#CDBFE0"), ("Awesome Iceblue", "#C7DDEA")]),
+    ("Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], 6,
+     [("Titan Blue", "#3E5A7A"), ("Titan Black", "#2B2B2D"), ("Titan Gray", "#9A9C9E")]),
+    ("Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], 8,
+     [("Moonlight White", "#EEECE8"), ("Midnight Black", "#232427"), ("Aurora Purple", "#9C86C7")]),
 ]
 
 
 def seed(db: DB):
     if not db.scalar(select(func.count(Product.id))):
-        for b, n, pr, cn, ch, st, po in SEED_PRODUCTS:
-            db.add(Product(brand=b, name=n, price=pr, color_name=cn, color_hex=ch, storages=st, popular=po))
+        for b, n, pr, st, po, cols in SEED_PRODUCTS:
+            db.add(Product(brand=b, name=n, price=pr, color_name=cols[0][0], color_hex=cols[0][1], storages=st,
+                           popular=po, colors=[{"name": c, "hex": h} for c, h in cols]))
     if not db.scalars(select(User).where(User.phone == ADMIN_PHONE)).first():
         db.add(User(phone=ADMIN_PHONE, name="Администратор Bereke", role="admin"))
     db.commit()

@@ -102,7 +102,35 @@ const I = (() => {
     phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01"/>',
     wallet: '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3"/><rect x="4" y="8" width="16.5" height="11.5" rx="2.5"/><path d="M16.5 13.8h.01"/>',
+    home: '<path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19v-8.5Z"/>',
+    heart: '<path d="M12 19.5s-7.5-4.4-7.5-10a4.3 4.3 0 0 1 7.5-2.8 4.3 4.3 0 0 1 7.5 2.8c0 5.6-7.5 10-7.5 10Z"/>',
+    upload: '<path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/>',
+    camera: '<path d="M4 8.5A2 2 0 0 1 6 6.5h1.8l1.4-2h5.6l1.4 2H18a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8.5Z"/><circle cx="12" cy="13" r="3.5"/>',
+    mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
+    clip: '<path d="m19.5 11.5-7.4 7.4a4.6 4.6 0 0 1-6.5-6.5l7.8-7.8a3 3 0 0 1 4.3 4.3l-7.7 7.7a1.5 1.5 0 0 1-2.1-2.1l6.9-6.9"/>',
+    faceid: '<path d="M4 8V6.5A2.5 2.5 0 0 1 6.5 4H8M16 4h1.5A2.5 2.5 0 0 1 20 6.5V8M20 16v1.5a2.5 2.5 0 0 1-2.5 2.5H16M8 20H6.5A2.5 2.5 0 0 1 4 17.5V16M9 9v1.5M15 9v1.5M12 9v3.5h-1M9.5 15.5c1.5 1.2 3.5 1.2 5 0"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4.4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4.4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/>',
+    docs: '<path d="M8 3.5h6.5L19 8v10.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M14.5 3.5V8H19M9.5 13h6M9.5 16.5h4"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     truck: '<path d="M3 6.5h11v9H3zM14 9.5h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   };
   return (name, size = 22, sw = 1.7) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 })();
+
+/* Бренд и иллюстрации */
+const Brand = {
+  mark: (s = 32, color = '#1EA672') => `<svg width="${s}" height="${s}" viewBox="0 0 40 40" fill="none"><g transform="rotate(45 20 20)" stroke="${color}" stroke-width="3.1" stroke-linejoin="round">
+    <rect x="8.5" y="8.5" width="10" height="10" rx="2.2"/><rect x="21.5" y="8.5" width="10" height="10" rx="2.2"/><rect x="8.5" y="21.5" width="10" height="10" rx="2.2"/><rect x="21.5" y="21.5" width="10" height="10" rx="2.2"/></g>
+    <rect x="17.4" y="17.4" width="5.2" height="5.2" rx="1" transform="rotate(45 20 20)" fill="${color}"/></svg>`,
+  logo: (s = 32) => `<span class="wordmark">${Brand.mark(s)}<span>Bereke</span></span>`,
+  flag: () => `<svg width="22" height="15" viewBox="0 0 22 15"><rect width="22" height="15" rx="2.5" fill="#E8112D"/><g fill="#FFEF00">${Array.from({ length: 20 }, (_, i) => `<rect x="10.6" y="2" width=".8" height="2.6" transform="rotate(${i * 18} 11 7.5)"/>`).join('')}<circle cx="11" cy="7.5" r="3.1"/></g><circle cx="11" cy="7.5" r="2.1" fill="#E8112D"/><path d="M9.3 7.2h3.4M9.2 8h3.6" stroke="#FFEF00" stroke-width=".45"/></svg>`,
+  idFront: () => `<svg viewBox="0 0 86 54" width="100%" height="100%"><rect width="86" height="54" rx="5" fill="#E8F1F8"/><rect width="86" height="11" rx="5" fill="#C83A3A"/><rect y="6" width="86" height="5" fill="#C83A3A"/>
+    <circle cx="8" cy="5.5" r="3" fill="#F5D33A"/><rect x="14" y="3.5" width="34" height="2" rx="1" fill="#fff" opacity=".85"/><rect x="6" y="16" width="22" height="28" rx="2" fill="#B9C7D4"/>
+    <circle cx="17" cy="26" r="5.5" fill="#8C9CAD"/><path d="M8.5 44c1-6 4.5-8.5 8.5-8.5s7.5 2.5 8.5 8.5Z" fill="#8C9CAD"/>
+    ${[17, 23, 29, 35, 41].map((y, i) => `<rect x="33" y="${y}" width="${[40, 30, 36, 24, 32][i]}" height="2.6" rx="1.3" fill="#9FB1C2"/>`).join('')}</svg>`,
+  idBack: () => `<svg viewBox="0 0 86 54" width="100%" height="100%"><rect width="86" height="54" rx="5" fill="#EEF3F7"/>
+    ${[7, 12, 17, 22].map((y, i) => `<rect x="6" y="${y}" width="${[46, 38, 50, 30][i]}" height="2.4" rx="1.2" fill="#A9B8C6"/>`).join('')}<rect x="60" y="6" width="20" height="20" rx="2" fill="#fff" stroke="#C4D0DB"/>
+    <rect x="4" y="32" width="78" height="18" rx="2" fill="#fff"/>${[36, 41, 46].map((y) => `<text x="7" y="${y + 2}" font-family="monospace" font-size="4.6" fill="#7C8B99">IDKGZ&lt;&lt;&lt;2150919950123&lt;&lt;&lt;&lt;</text>`).join('')}</svg>`,
+  selfie: () => `<svg viewBox="0 0 54 54" width="100%" height="100%"><rect width="54" height="54" rx="27" fill="#DCE7E1"/><circle cx="27" cy="21" r="9" fill="#9AA9A1"/>
+    <path d="M10 50c2-10 8.5-14 17-14s15 4 17 14Z" fill="#9AA9A1"/><rect x="29" y="32" width="15" height="10" rx="1.5" fill="#E8F1F8" stroke="#B9C7D4" stroke-width=".8" transform="rotate(-8 36 37)"/></svg>`,
+};

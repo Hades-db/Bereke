@@ -1,19 +1,19 @@
 /* Demo-режим: полная эмуляция API в браузере (localStorage). Включается автоматически,
    если бэкенд недоступен (например, статический хостинг) — для презентаций без сервера. */
 const Mock = (() => {
-  const KEY = 'bereke_mock_v1', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
+  const KEY = 'bereke_mock_v2', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
   const SEED = [
-    ['Apple', 'iPhone 15', 89900, 'Чёрный титан', '#27272A', ['128 ГБ', '256 ГБ', '512 ГБ'], 10],
-    ['Apple', 'iPhone 16 Pro', 124900, 'Пустынный титан', '#C2A887', ['256 ГБ', '512 ГБ', '1 ТБ'], 9],
-    ['Samsung', 'Galaxy S24 Ultra', 108500, 'Серый', '#71717A', ['256 ГБ', '512 ГБ'], 8],
-    ['Samsung', 'Galaxy A55 5G', 38900, 'Лайм', '#BEF264', ['128 ГБ', '256 ГБ'], 7],
-    ['Xiaomi', 'Xiaomi 14T Pro', 54500, 'Синий', '#2563EB', ['256 ГБ', '512 ГБ'], 6],
-    ['Xiaomi', 'Redmi Note 13 Pro+', 31900, 'Белый', '#F4F4F5', ['256 ГБ', '512 ГБ'], 8],
+    ['Apple', 'iPhone 16 Pro', 124900, ['128 ГБ', '256 ГБ', '512 ГБ', '1 ТБ'], 10, [['Desert Titanium', '#C8A68A'], ['Natural Titanium', '#BDB6AA'], ['Black Titanium', '#3B3B3D']]],
+    ['Apple', 'iPhone 15', 79900, ['128 ГБ', '256 ГБ', '512 ГБ'], 9, [['Black', '#2E3035'], ['Blue', '#D5DEE6'], ['Pink', '#F2D9DA']]],
+    ['Samsung', 'Galaxy S24 Ultra', 108500, ['256 ГБ', '512 ГБ'], 8, [['Titanium Gray', '#7E7D79'], ['Titanium Black', '#2F3033'], ['Titanium Violet', '#4F4A5C']]],
+    ['Samsung', 'Galaxy A55 5G', 38900, ['128 ГБ', '256 ГБ'], 7, [['Awesome Navy', '#2B3445'], ['Awesome Lilac', '#CDBFE0'], ['Awesome Iceblue', '#C7DDEA']]],
+    ['Xiaomi', 'Xiaomi 14T Pro', 54500, ['256 ГБ', '512 ГБ'], 6, [['Titan Blue', '#3E5A7A'], ['Titan Black', '#2B2B2D'], ['Titan Gray', '#9A9C9E']]],
+    ['Xiaomi', 'Redmi Note 13 Pro+', 31900, ['256 ГБ', '512 ГБ'], 8, [['Moonlight White', '#EEECE8'], ['Midnight Black', '#232427'], ['Aurora Purple', '#9C86C7']]],
   ];
   const RU = { new: 'Новая', review: 'На проверке', approved: 'Одобрено', rejected: 'Отказ', signed: 'Подписано' };
   let db = JSON.parse(localStorage.getItem(KEY) || 'null') || {
-    users: [{ id: 1, phone: ADMIN, name: 'Администратор Bereke', role: 'admin', credit_limit: 150000, card: 'Элкарт •••• 4821', kyc_id: false, kyc_selfie: false }],
-    sessions: {}, products: SEED.map((s, i) => ({ id: i + 1, brand: s[0], name: s[1], price: s[2], color_name: s[3], color_hex: s[4], storages: s[5], popular: s[6], active: true })),
+    users: [{ id: 1, phone: ADMIN, name: 'Администратор Bereke', role: 'admin', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false }],
+    sessions: {}, products: SEED.map((s, i) => ({ id: i + 1, brand: s[0], name: s[1], price: s[2], storages: s[3], popular: s[4], color_name: s[5][0][0], color_hex: s[5][0][1], colors: s[5].map(([name, hex]) => ({ name, hex })), active: true })),
     apps: [], insts: [], otp: {},
   };
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
@@ -40,15 +40,18 @@ const Mock = (() => {
     const r = monthly / income, pts = Math.max(0, Math.min(100, Math.round(100 - r * 150))), pc = Math.round(r * 100) + '%';
     return r <= 0.35 ? [pts, 'approved', `Нагрузка ${pc} от дохода`] : r <= 0.5 ? [pts, 'review', `Повышенная нагрузка ${pc} — ручная проверка`] : [pts, 'rejected', `Нагрузка ${pc} от дохода слишком высокая`];
   }
-  const meOut = (u) => ({ id: u.id, phone: phoneFmt(u.phone), name: u.name, role: u.role, credit_limit: u.credit_limit, card: u.card, kyc_id: u.kyc_id, kyc_selfie: u.kyc_selfie });
+  const kycDone = (u) => !!(u.kyc_id && u.kyc_id_back && u.kyc_selfie);
+  const colorsOf = (p) => p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }];
+  const meOut = (u) => ({ id: u.id, phone: phoneFmt(u.phone), name: u.name, role: u.role, credit_limit: u.credit_limit, card: u.card, pin: u.pin || '', kyc_id: !!u.kyc_id, kyc_id_back: !!u.kyc_id_back, kyc_selfie: !!u.kyc_selfie });
   const appOut = (a, admin) => {
     const u = db.users.find((x) => x.id === a.user_id);
-    const o = { id: a.id, number: a.number, device: a.device, storage: a.storage, months: a.months, down_pct: a.down_pct, down_amount: a.down_amount, monthly: a.monthly, overpayment: a.overpayment, total: a.total, status: a.status, status_ru: RU[a.status], score_note: a.score_note, created_at: a.created_at };
-    return admin ? { ...o, client: u.name || 'Без имени', phone: phoneFmt(u.phone), kyc: u.kyc_id && u.kyc_selfie ? 'Проверен' : 'Не пройден', score: a.score, employer: a.employer, income: a.income, contact: a.contact } : o;
+    const o = { id: a.id, number: a.number, device: a.device, storage: a.storage, color: a.color, product_id: a.product_id, price: a.price, financed: a.total - a.down_amount, months: a.months, down_pct: a.down_pct, down_amount: a.down_amount, monthly: a.monthly, overpayment: a.overpayment, total: a.total, status: a.status, status_ru: RU[a.status], score_note: a.score_note, created_at: a.created_at };
+    return admin ? { ...o, client: u.name || 'Без имени', phone: phoneFmt(u.phone), kyc: kycDone(u) ? 'Проверен' : 'Не пройден', pin: u.pin || '', score: a.score, employer: a.employer, income: a.income, contact: a.contact } : o;
   };
   const instOut = (i) => {
     const a = db.apps.find((x) => x.id === i.application_id), un = i.payments.filter((p) => !p.paid), nx = un[0];
-    return { id: i.id, number: a.number, device: a.device, total: a.total, monthly: a.monthly, months_total: i.payments.length, months_paid: i.payments.length - un.length,
+    const p = db.products.find((x) => x.id === a.product_id);
+    return { id: i.id, number: a.number, device: a.device, color: a.color, product: { ...p, colors: colorsOf(p) }, price: a.price, down_amount: a.down_amount, financed: a.total - a.down_amount, total: a.total, monthly: a.monthly, months_total: i.payments.length, months_paid: i.payments.length - un.length,
       next_date: nx ? nx.due_date : null, next_amount: nx ? nx.amount : 0, remaining: un.reduce((s, p) => s + p.amount, 0), auto_pay: i.auto_pay,
       status: i.status === 'closed' ? 'Погашена' : 'Активна', schedule: i.payments.map((p) => ({ number: p.number, due_date: p.due_date, amount: p.amount, paid: p.paid })) };
   };
@@ -61,11 +64,11 @@ const Mock = (() => {
       const ph = normPhone(body.phone);
       if (db.otp[ph + ':login'] !== String(body.code).trim()) throw err(400, 'Неверный код');
       let u = db.users.find((x) => x.phone === ph);
-      if (!u) { u = { id: db.users.length + 1, phone: ph, name: '', role: 'client', credit_limit: 150000, card: 'Элкарт •••• 4821', kyc_id: false, kyc_selfie: false }; db.users.push(u); }
+      if (!u) { u = { id: db.users.length + 1, phone: ph, name: '', pin: '', role: 'client', credit_limit: 150000, card: 'Элкарт •••• 4821', kyc_id: false, kyc_id_back: false, kyc_selfie: false }; db.users.push(u); }
       const t = Math.random().toString(16).slice(2) + Date.now().toString(16); db.sessions[t] = u.id;
       return ok({ token: t, user: meOut(u) });
     }
-    if (method === 'GET' && path === '/products') return ok(db.products.filter((p) => p.active).sort((a, b) => b.popular - a.popular));
+    if (method === 'GET' && path === '/products') return ok(db.products.filter((p) => p.active).sort((a, b) => b.popular - a.popular).map((p) => ({ ...p, colors: colorsOf(p) })));
     if (method === 'POST' && path === '/calc') {
       const p = db.products.find((x) => x.id === body.product_id);
       if (!p || !p.storages.includes(body.storage)) throw err(404, 'Товар не найден');
@@ -74,18 +77,26 @@ const Mock = (() => {
     const u = db.users.find((x) => x.id === db.sessions[token]);
     if (!u) throw err(401, 'Требуется авторизация');
     const admin = () => { if (u.role !== 'admin') throw err(403, 'Только для сотрудников Bereke'); };
-    if (path === '/me') { if (method === 'PATCH') { if (!body.name || body.name.trim().length < 2) throw err(422, 'Укажите ФИО'); u.name = body.name.trim(); save(); } return meOut(u); }
+    if (path === '/me') {
+      if (method === 'PATCH') {
+        if (body.name != null) { if (body.name.trim().length < 2) throw err(422, 'Укажите ФИО'); u.name = body.name.trim(); }
+        if (body.pin != null) { if (!/^[12]\d{13}$/.test(body.pin)) throw err(422, 'ПИН должен содержать 14 цифр'); u.pin = body.pin; }
+        save();
+      }
+      return meOut(u);
+    }
     if (method === 'POST' && path === '/me/card') { u.card = u.card.includes('4821') ? 'Visa MBank •••• 9104' : 'Элкарт •••• 4821'; return ok(meOut(u)); }
-    if (method === 'POST' && (m = path.match(/^\/kyc\/(id|selfie)$/))) { u[m[1] === 'id' ? 'kyc_id' : 'kyc_selfie'] = true; return ok(meOut(u)); }
+    if (method === 'POST' && (m = path.match(/^\/kyc\/(id|id_back|selfie)$/))) { u['kyc_' + m[1]] = true; return ok(meOut(u)); }
     if (method === 'POST' && path === '/applications') {
-      if (!u.kyc_id || !u.kyc_selfie) throw err(400, 'Сначала пройдите KYC: фото документа и селфи');
-      if (!u.name) throw err(400, 'Укажите ФИО в профиле');
+      if (!kycDone(u)) throw err(400, 'Загрузите обе стороны ID-карты и селфи с документом');
+      if (!u.name || !u.pin) throw err(400, 'Укажите ФИО и ПИН как в паспорте');
       if (!body.employer || body.employer.trim().length < 2 || !(body.income > 0) || !body.contact || body.contact.trim().length < 3) throw err(422, 'Проверьте заполнение полей');
       const p = db.products.find((x) => x.id === body.product_id);
       if (!p || !p.storages.includes(body.storage)) throw err(404, 'Товар не найден');
       const c = calc(p.price + p.storages.indexOf(body.storage) * 10000, body.months, body.down_pct);
+      const cn = colorsOf(p).map((c) => c.name), color = cn.includes(body.color) ? body.color : cn[0];
       const [pts, st, note] = score(body.income, c.monthly, c.total, u.credit_limit);
-      const a = { id: db.apps.length + 1, number: `BRK-${new Date().getFullYear()}-${db.apps.length + 101}`, user_id: u.id, device: `${p.name} ${body.storage}`, storage: body.storage,
+      const a = { id: db.apps.length + 1, number: `BR-${4901 + db.apps.length}-${String(new Date().getFullYear() % 100).padStart(2, '0')}`, user_id: u.id, product_id: p.id, price: c.price, color, device: `${p.name} ${body.storage}`, storage: body.storage,
         months: c.months, down_pct: c.down_pct, down_amount: c.down_amount, monthly: c.monthly, overpayment: c.overpayment, total: c.total,
         employer: body.employer.trim(), income: body.income, contact: body.contact.trim(), score: pts, score_note: note, status: st, created_at: new Date().toISOString() };
       db.apps.push(a); return ok(appOut(a));
@@ -129,7 +140,7 @@ const Mock = (() => {
       a.status = m[2] === 'approve' ? 'approved' : 'rejected'; return ok(appOut(a, true));
     }
     if (path === '/admin/products') {
-      if (method === 'GET') return ok(db.products);
+      if (method === 'GET') return ok(db.products.map((p) => ({ ...p, colors: colorsOf(p) })));
       if (!body.brand || !body.name || !(body.price > 0) || !body.storages?.length) throw err(422, 'Проверьте заполнение полей');
       const p = { id: db.products.length + 1, popular: 5, active: true, ...body }; db.products.push(p); return ok(p);
     }

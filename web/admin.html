@@ -29,7 +29,7 @@ async function load() {
   } catch (e) { if (/авториз|сотрудник/i.test(e.message)) { API.setToken(''); A.err = e.message; } else A.err = e.message; }
   view();
 }
-const LOGO = `<svg width="28" height="28" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#146C43"/><path d="M32 14C26 22 25 30 32 38C39 30 38 22 32 14Z" fill="#E8A33A"/><path d="M15 32C15 43 23 49 31 49C31 39 24 33 15 32Z" fill="#fff"/><path d="M49 32C49 43 41 49 33 49C33 39 40 33 49 32Z" fill="#fff"/></svg>`;
+const LOGO = Brand.mark(28, '#3DDC97');
 const scoreColor = (v) => v >= 60 ? 'background:var(--brand-50);color:var(--brand)' : v >= 30 ? 'background:var(--accent-50);color:#B45309' : 'background:var(--danger-50);color:var(--danger)';
 function view() {
   if (!API.token) return $('root').innerHTML = loginView();
@@ -54,16 +54,16 @@ function view() {
   <div class="card" id="apps"><div class="card-head"><h3>Заявки</h3>
     <select class="select-mini" onchange="A.filter=this.value;load()">${[['', 'Все статусы'], ['review', 'На проверке'], ['approved', 'Одобрено'], ['signed', 'Подписано'], ['rejected', 'Отказ']].map(([v, l]) => `<option value="${v}" ${A.filter === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="table-wrap"><table><tr><th>Заявка</th><th>Клиент</th><th>Устройство</th><th>Сумма</th><th>Скоринг</th><th>KYC</th><th>Статус</th><th></th></tr>
-    ${A.apps.map((a) => `<tr><td class="num">${esc(a.number)}<div class="sub">${new Date(a.created_at).toLocaleDateString('ru-RU')}</div></td><td><b>${esc(a.client)}</b><div class="sub">${esc(a.phone)}</div></td>
-      <td>${esc(a.device)}<div class="sub">${a.months} мес · ${esc(a.employer)}, доход ${fmt(a.income)}</div></td>
+    ${A.apps.map((a) => `<tr><td class="num">${esc(a.number)}<div class="sub">${new Date(a.created_at).toLocaleDateString('ru-RU')}</div></td><td><b>${esc(a.client)}</b><div class="sub">${esc(a.phone)}${a.pin ? ` · ПИН ${esc(a.pin)}` : ''}</div></td>
+      <td>${esc(a.device)}${a.color ? `, ${esc(a.color)}` : ''}<div class="sub">${a.months} мес · ${esc(a.employer)}, доход ${fmt(a.income)}</div></td>
       <td class="num"><b>${fmt(a.total)}</b><div class="sub">${fmt(a.monthly)}/мес</div></td><td><span class="score" style="${scoreColor(a.score)}">${a.score}</span><div class="sub">${esc(a.score_note)}</div></td>
       <td>${a.kyc === 'Проверен' ? `<span class="badge badge-green">${I('check', 12, 3)}Проверен</span>` : `<span class="badge badge-gray">Нет</span>`}</td>
       <td>${badge(a.status, a.status_ru)}</td>
       <td style="white-space:nowrap">${a.status === 'review' ? `<button class="btn btn-primary btn-sm" onclick="decide(${a.id},'approve')">Одобрить</button> <button class="btn btn-outline btn-sm" onclick="decide(${a.id},'reject')">Отклонить</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="padding:28px 10px;text-align:center">Заявок пока нет — оформите рассрочку в клиентском приложении</td></tr>'}</table></div></div>
   <div class="card" id="catalog"><div class="card-head"><h3>Каталог · ${A.products.filter((p) => p.active).length} на витрине</h3></div>
-    <div class="table-wrap"><table><tr><th></th><th>Модель</th><th>Цена</th><th>Цвет</th><th>Память</th><th>Витрина</th></tr>
+    <div class="table-wrap"><table><tr><th></th><th>Модель</th><th>Цена</th><th>Цвета</th><th>Память</th><th>Витрина</th></tr>
     ${A.products.map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}"><td style="width:44px">${Art.render(p, 44)}</td><td><b>${esc(p.brand)} ${esc(p.name)}</b></td><td class="num">${fmt(p.price)}</td>
-      <td><span style="display:inline-flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:${esc(p.color_hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>${esc(p.color_name)}</span></td><td>${esc(p.storages.join(' / '))}</td>
+      <td>${(p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }]).map((c) => `<span title="${esc(c.name)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:4px;vertical-align:-2px;background:${esc(c.hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>`).join('')}<div class="sub">${esc((p.colors && p.colors.length ? p.colors : [{ name: p.color_name }]).map((c) => c.name).join(', '))}</div></td><td>${esc(p.storages.join(' / '))}</td>
       <td><button class="btn btn-outline btn-sm" onclick="toggleProduct(${p.id})">${p.active ? 'Скрыть' : 'Показать'}</button></td></tr>`).join('')}</table></div>
     <div class="row-form"><input class="input" id="np_brand" placeholder="Бренд"><input class="input" id="np_name" placeholder="Модель"><input class="input" id="np_price" type="number" placeholder="Цена, сом">
       <input class="input" id="np_color" placeholder="Цвет"><input class="input" id="np_hex" type="color" value="#27272A" style="padding:4px"><input class="input" id="np_st" placeholder="128 ГБ, 256 ГБ">

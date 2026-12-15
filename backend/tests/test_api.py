@@ -51,26 +51,32 @@ def test_full_flow(client):
     h = login(client, "+996 700 123 456")
     client.patch("/api/me", json={"name": "Азамат Токтогулов"}, headers=h)
     prods = client.get("/api/products").json()
-    pid = prods[0]["id"]
+    p0 = next(p for p in prods if p["name"] == "iPhone 15")
+    pid = p0["id"]
+    assert len(p0["colors"]) == 3
 
     # KYC required
-    body = dict(product_id=pid, storage=prods[0]["storages"][0], months=12, down_pct=0,
+    body = dict(product_id=pid, storage=p0["storages"][0], months=12, color="Blue", down_pct=0,
                 employer="Ала-Тоо", income=65000, contact="+996 550 987 654")
     assert client.post("/api/applications", json=body, headers=h).status_code == 400
-    img = {"file": ("a.jpg", io.BytesIO(b"\xff\xd8fake"), "image/jpeg")}
-    client.post("/api/kyc/id", files=img, headers=h)
+    for k in ("id", "id_back"):
+        client.post(f"/api/kyc/{k}", files={"file": ("a.jpg", io.BytesIO(b"\xff\xd8fake"), "image/jpeg")}, headers=h)
     img = {"file": ("b.jpg", io.BytesIO(b"\xff\xd8fake"), "image/jpeg")}
     assert client.post("/api/kyc/selfie", files=img, headers=h).json()["kyc_selfie"]
+    assert client.post("/api/applications", json=body, headers=h).status_code == 400  # PIN missing
+    assert client.patch("/api/me", json={"pin": "12345"}, headers=h).status_code == 422
+    assert client.patch("/api/me", json={"pin": "21509199501234"}, headers=h).json()["pin"] == "21509199501234"
 
     a = client.post("/api/applications", json=body, headers=h).json()
-    assert a["status"] == "approved" and a["monthly"] == 7492
+    assert a["status"] == "approved" and a["monthly"] == 6658 and a["color"] == "Blue"
+    assert a["number"].startswith("BR-")
 
     # sign with wrong then right code
     code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
     wrong = "0000" if code != "0000" else "1111"
     assert client.post(f"/api/applications/{a['id']}/sign", json={"code": wrong}, headers=h).status_code == 400
     inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
-    assert inst["months_total"] == 12 and inst["months_paid"] == 0
+    assert inst["months_total"] == 12 and inst["months_paid"] == 0 and inst["product"]["id"] == pid
 
     # another user can't touch it
     h2 = login(client, "+996 700 999 888")
@@ -86,12 +92,13 @@ def test_full_flow(client):
 def test_scoring_review_and_admin(client):
     h = login(client, "+996 555 111 000")
     client.patch("/api/me", json={"name": "Бекзат Исаков"}, headers=h)
-    for k in ("id", "selfie"):
+    client.patch("/api/me", json={"pin": "11111199000000"}, headers=h)
+    for k in ("id", "id_back", "selfie"):
         client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
-    pid = client.get("/api/products").json()[0]["id"]
-    # income 20000 -> monthly 7492 = 37% -> manual review
+    pid = next(p for p in client.get("/api/products").json() if p["name"] == "iPhone 15")["id"]
+    # income 16000 -> monthly 6658 = 42% -> manual review
     a = client.post("/api/applications", headers=h, json=dict(
-        product_id=pid, storage="128 ГБ", months=12, down_pct=0, employer="X Co", income=20000, contact="123")).json()
+        product_id=pid, storage="128 ГБ", months=12, down_pct=0, employer="X Co", income=16000, contact="123")).json()
     assert a["status"] == "review"
 
     assert client.get("/api/admin/stats", headers=h).status_code == 403
@@ -113,7 +120,8 @@ def test_scoring_review_and_admin(client):
 def test_over_limit_rejected(client):
     h = login(client, "+996 777 000 111")
     client.patch("/api/me", json={"name": "Тест Клиент"}, headers=h)
-    for k in ("id", "selfie"):
+    client.patch("/api/me", json={"pin": "11111199000000"}, headers=h)
+    for k in ("id", "id_back", "selfie"):
         client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
     prods = client.get("/api/products").json()
     top = max(prods, key=lambda p: p["price"])
