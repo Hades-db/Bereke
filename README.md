@@ -83,3 +83,11 @@ cd web && python3 -m http.server 8001   # http://localhost:8001 и /admin.html
 ```
 
 Кроссплатформенность: адаптивный PWA (манифест + service worker) работает на iOS, Android и десктопе; нативные Flutter-клиенты — следующий этап поверх того же REST API.
+
+### Публикация на GitHub Pages
+
+1. Смержите ветку в `main`.
+2. В репозитории: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. Workflow `.github/workflows/pages.yml` выкладывает папку `web/` при каждом пуше в `main` (или вручную: Actions → *Deploy demo to GitHub Pages* → Run workflow).
+
+Приложение будет доступно по адресу `https://<owner>.github.io/<repo>/` (CRM — `/admin.html`). Все пути относительные, поэтому работает в подкаталоге; на Pages бэкенда нет, поэтому автоматически включается демо-режим.
