@@ -61,7 +61,7 @@ pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
 ```
 
-- Клиент: http://localhost:8000/ — вход по SMS (в dev-режиме код возвращается API и подставляется сам)
+- Клиент (PWA, ставится на телефон/ПК как приложение): http://localhost:8000/ — вход по SMS (в dev-режиме код возвращается API и подставляется сам)
 - CRM: http://localhost:8000/admin — демо-сотрудник `+996 555 000 000`
 - Swagger: http://localhost:8000/docs
 - Тесты: `cd backend && python -m pytest`
@@ -72,3 +72,22 @@ KYC-загрузка (фото ID + селфи), анкета, правило-с
 
 **Заглушки (нужны для продакшена):** реальная отправка SMS (Nikita.kg/SMSPro.kg) — `create_otp`; списание с карты (PayBox/Элкарт) — `pay_one`;
 хранение KYC в MinIO/S3 и шифрование (сейчас — локальная папка `uploads/`); Alembic-миграции; Redis/Celery для напоминаний; `BEREKE_DEV=0` отключает выдачу dev-кодов.
+
+### Демо без сервера (для презентации)
+
+Папка `web/` — полностью статическая. Если бэкенд недоступен, приложение само переходит в **демо-режим**: API эмулируется в браузере (`web/mock.js`, данные в localStorage, SMS-код `4829`, подпись `7319`, сотрудник CRM `+996 555 000 000`).
+Достаточно выложить `web/` на любой статический хостинг (GitHub Pages, Netlify) или открыть локально:
+
+```bash
+cd web && python3 -m http.server 8001   # http://localhost:8001 и /admin.html
+```
+
+Кроссплатформенность: адаптивный PWA (манифест + service worker) работает на iOS, Android и десктопе; нативные Flutter-клиенты — следующий этап поверх того же REST API.
+
+### Публикация на GitHub Pages
+
+1. Смержите ветку в `main`.
+2. В репозитории: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. Workflow `.github/workflows/pages.yml` выкладывает папку `web/` при каждом пуше в `main` (или вручную: Actions → *Deploy demo to GitHub Pages* → Run workflow).
+
+Приложение будет доступно по адресу `https://<owner>.github.io/<repo>/` (CRM — `/admin.html`). Все пути относительные, поэтому работает в подкаталоге; на Pages бэкенда нет, поэтому автоматически включается демо-режим.

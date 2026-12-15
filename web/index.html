@@ -4,7 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Bereke — рассрочка на смартфоны</title>
-<link rel="stylesheet" href="/static/style.css">
+<meta name="theme-color" content="#146C43">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
 <style>@media (max-width:480px){body{padding:0}.phone-frame{width:100vw;height:100vh;border-radius:0;box-shadow:none}.status-bar{display:none}}</style>
 </head>
 <body>
@@ -41,7 +44,8 @@
     <div style="display:flex;gap:8px"><input class="input" id="chatInput" placeholder="Напишите вопрос..." onkeydown="if(event.key==='Enter')chat()"><button class="btn btn-primary btn-sm" onclick="chat()">➤</button></div>
   </div></div>
 </div>
-<script src="/static/api.js"></script>
-<script src="/static/app.js"></script>
+<script src="mock.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
