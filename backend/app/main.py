@@ -482,15 +482,11 @@ def startup():
         seed(db)
 
 
-@app.get("/")
-def index():
-    return FileResponse(WEB_DIR / "index.html")
-
-
 @app.get("/admin")
 def admin_page():
     return FileResponse(WEB_DIR / "admin.html")
 
 
+# Web client is served from the root; relative asset paths also let /web run on any static host (demo mode).
 if WEB_DIR.exists():
-    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

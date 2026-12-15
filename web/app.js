@@ -66,7 +66,7 @@ function verifyOtp() {
     const r = await API.post('/auth/verify', { phone: $('phone').value, code: $('otp').value });
     API.setToken(r.token); S.otpSent = false; S.devCode = '';
     await loadUser();
-    if (S.me.role === 'admin') location.href = '/admin';
+    if (S.me.role === 'admin') location.href = 'admin.html';
   });
 }
 
@@ -261,3 +261,11 @@ function chat(text) {
   setTimeout(() => { box.insertAdjacentHTML('beforeend', `<div class="chat-msg chat-bot">${esc(reply)}</div>`); box.scrollTop = box.scrollHeight; }, 350);
 }
 boot();
+
+document.addEventListener('bereke-demo', () => {
+  const b = document.createElement('div');
+  b.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);background:#D97706;color:#fff;font:600 11px sans-serif;padding:3px 10px;border-radius:99px;z-index:99';
+  b.innerHTML = 'ДЕМО-РЕЖИМ · данные в браузере · <a href="#" style="color:#fff" onclick="Mock.reset();return false">сбросить</a> · <a href="admin.html" style="color:#fff">CRM</a>';
+  document.body.appendChild(b);
+});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

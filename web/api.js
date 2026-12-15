@@ -4,7 +4,15 @@ const API = {
     const headers = {};
     if (this.token) headers.Authorization = 'Bearer ' + this.token;
     if (body && !isForm) headers['Content-Type'] = 'application/json';
-    const r = await fetch('/api' + url, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined });
+    if (this.demo === undefined) {
+      try { this.demo = !(await fetch('api/products')).headers.get('content-type')?.includes('json'); } catch { this.demo = true; }
+      if (this.demo) document.dispatchEvent(new Event('bereke-demo'));
+    }
+    if (this.demo) {
+      try { return await Mock.handle(method, url, isForm ? null : body, this.token, isForm); }
+      catch (e) { throw new Error(e.detail || e.message); }
+    }
+    const r = await fetch('api' + url, { method, headers, body: isForm ? body : body ? JSON.stringify(body) : undefined });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       const d = data.detail;
