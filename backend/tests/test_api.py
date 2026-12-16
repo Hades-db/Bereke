@@ -226,3 +226,51 @@ def test_notifications_and_reminders(client):
     assert "reminder" in client.post("/api/admin/reminders/run", json={}, headers=adm).json()["created"]
     assert isinstance(client.get("/api/admin/upcoming?days=120", headers=adm).json(), list)
     assert client.get("/api/admin/stats", headers=adm).json()["notifications"] > 0
+
+
+def test_cards_and_checkout(client):
+    h = login(client, "+996 700 444 333")
+    client.patch("/api/me", json={"name": "Картов Тест", "pin": "21509199501234"}, headers=h)
+    for k in ("id", "id_back", "selfie"):
+        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
+    cards = client.get("/api/cards", headers=h).json()
+    assert [c["last4"] for c in cards] == ["4821", "9104"] and cards[0]["is_default"]
+    bad = lambda **kw: client.post("/api/cards", json={"number": "4111111111111111", "exp": "12/30", "cvv": "123", **kw}, headers=h)
+    assert bad(number="4111111111111112").status_code == 422
+    assert bad(exp="01/20").json()["detail"] == "Срок действия карты истёк"
+    assert bad(cvv="12").status_code == 422
+    visa = bad(make_default=True).json()
+    assert visa["brand"] == "visa" and visa["is_default"] and "number" not in visa
+    assert client.get("/api/me", headers=h).json()["card"] == "Visa •••• 1111"
+    pid = next(p for p in client.get("/api/products").json() if p["name"] == "iPhone 15")["id"]
+    a = client.post("/api/applications", headers=h, json=dict(product_id=pid, storage="128 ГБ", months=6, down_pct=0,
+                    employer="Ала-Тоо", income=200000, contact="+996 555 000")).json()
+    code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
+    inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    # оплата 2 платежей сохранённой картой с 3-D Secure
+    r = client.post(f"/api/installments/{inst['id']}/checkout", json={"mode": "count", "count": 2, "card_id": cards[1]["id"]}, headers=h).json()
+    assert r["tx"]["status"] == "pending" and r["tx"]["payments"] == [1, 2]
+    wrong = "0000" if r["dev_code"] != "0000" else "1111"
+    assert client.post(f"/api/transactions/{r['tx']['id']}/confirm", json={"code": wrong}, headers=h).status_code == 400
+    ok = client.post(f"/api/transactions/{r['tx']['id']}/confirm", json={"code": r["dev_code"]}, headers=h).json()
+    assert ok["tx"]["status"] == "success" and ok["installment"]["months_paid"] == 2 and ok["tx"]["card"]["last4"] == "9104"
+    assert "Visa •••• 9104" in client.get("/api/notifications", headers=h).json()["items"][0]["body"]
+    # отказ банка по новой разовой карте
+    r = client.post(f"/api/installments/{inst['id']}/checkout", json={"mode": "next", "new_card": {"number": "4000 0000 0000 0002", "exp": "12/30", "cvv": "123", "save": False}}, headers=h).json()
+    d = client.post(f"/api/transactions/{r['tx']['id']}/confirm", json={"code": r["dev_code"]}, headers=h).json()
+    assert d["tx"]["status"] == "declined" and d["tx"]["reason"] == "Недостаточно средств на карте" and d["installment"]["months_paid"] == 2
+    assert len(client.get("/api/cards", headers=h).json()) == 3  # разовая карта не сохранилась
+    hist = client.get("/api/transactions", headers=h).json()
+    assert [t["status"] for t in hist] == ["declined", "success"]
+    # автосписание с отклоняемой карты не проходит и уведомляет
+    bad_card = client.post("/api/cards", json={"number": "4000000000000002", "exp": "12/30", "cvv": "123", "make_default": True}, headers=h).json()
+    s = client.post("/api/notifications/simulate", json={"scenario": "due"}, headers=h).json()
+    assert s["created"]["autopay_fail"] == 1 and s["created"]["autopay"] == 0
+    assert client.get("/api/installments", headers=h).json()[0]["months_paid"] == 2
+    # удаление основной карты переназначает основную
+    left = client.delete(f"/api/cards/{bad_card['id']}", headers=h).json()
+    assert any(c["is_default"] for c in left) and all(c["id"] != bad_card["id"] for c in left)
+    # полное погашение
+    r = client.post(f"/api/installments/{inst['id']}/checkout", json={"mode": "full"}, headers=h).json()
+    ok = client.post(f"/api/transactions/{r['tx']['id']}/confirm", json={"code": r["dev_code"]}, headers=h).json()
+    assert ok["installment"]["status"] == "Погашена" and ok["tx"]["kind"] == "early"

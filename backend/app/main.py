@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session as DB
 from . import services
 from .db import Base, engine, get_db, SessionLocal
 from .models import utcnow  # noqa
-from .models import User, Session, Otp, Product, Application, Installment, Payment, Notification
+from .models import User, Session, Otp, Product, Application, Installment, Payment, Notification, Card, Transaction
+from . import payments as P
 from . import notify as N
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
@@ -360,7 +361,11 @@ def update_me(body: ProfileIn, user: User = Depends(current_user), db: DB = Depe
 
 @app.post("/api/me/card")
 def change_card(user: User = Depends(current_user), db: DB = Depends(get_db)):
-    user.card = "Visa MBank •••• 9104" if "4821" in user.card else "Элкарт •••• 4821"
+    """Переключает основную карту на следующую сохранённую (быстрая кнопка «Сменить»)."""
+    cards = P.saved_cards(db, user)
+    if cards:
+        cur = next((i for i, c in enumerate(cards) if c.is_default), -1)
+        P.set_default(db, user, cards[(cur + 1) % len(cards)])
     db.commit()
     return me_out(user)
 
@@ -532,37 +537,181 @@ def close_if_done(inst: Installment):
         inst.status = "closed"
 
 
+def unpaid_of(inst: Installment) -> list[Payment]:
+    return [p for p in inst.payments if not p.paid_at]
+
+
+def instant_pay(db: DB, user: User, inst: Installment, payments: list[Payment], kind: str):
+    """Быстрая оплата основной картой без 3-D Secure (совместимость со старыми клиентами и тестами)."""
+    card = P.default_card(db, user)
+    reason = P.decline_reason(card)
+    if reason:
+        raise HTTPException(402, reason)
+    tx = Transaction(user_id=user.id, installment_id=inst.id, card_id=card.id, kind=kind, amount=sum(p.amount for p in payments),
+                     payment_numbers=[p.number for p in payments])
+    db.add(tx)
+    db.flush()
+    P.settle(db, user, inst, tx, payments)
+    db.commit()
+
+
 @app.post("/api/installments/{inst_id}/pay")
 def pay_one(inst_id: int, user: User = Depends(current_user), db: DB = Depends(get_db)):
     inst = own_installment(db, user, inst_id)
-    nxt = next((p for p in inst.payments if not p.paid_at), None)
-    if not nxt:
+    unpaid = unpaid_of(inst)
+    if not unpaid:
         raise HTTPException(400, "Рассрочка уже погашена")
-    nxt.paid_at = utcnow()  # real deployment: charge the linked card via acquirer
-    close_if_done(inst)
-    a, left = inst.application, N.remaining(inst)
-    if inst.status == "closed":
-        N.notify(db, user, "closed", "Рассрочка полностью погашена", f"Договор {a.number} закрыт. Спасибо, что выбрали Bereke!", inst.id)
-    else:
-        nn = next(p for p in inst.payments if not p.paid_at)
-        N.notify(db, user, "paid", "Платёж принят", f"{N.money(nxt.amount)} по договору {a.number}. Следующий платёж {N.money(nn.amount)} — {N.day_long(nn.due_date)}. Осталось {N.money(left)}.", inst.id)
-    db.commit()
+    instant_pay(db, user, inst, unpaid[:1], "payment")
     return installment_out(inst)
 
 
 @app.post("/api/installments/{inst_id}/pay-early")
 def pay_early(inst_id: int, user: User = Depends(current_user), db: DB = Depends(get_db)):
     inst = own_installment(db, user, inst_id)
-    now = utcnow()
-    unpaid = [p for p in inst.payments if not p.paid_at]
+    unpaid = unpaid_of(inst)
     if not unpaid:
         raise HTTPException(400, "Рассрочка уже погашена")
-    for p in unpaid:
-        p.paid_at = now
-    close_if_done(inst)
-    N.notify(db, user, "closed", "Рассрочка погашена досрочно", f"Внесено {N.money(sum(p.amount for p in unpaid))}. Договор {inst.application.number} закрыт без комиссий и штрафов.", inst.id)
-    db.commit()
+    instant_pay(db, user, inst, unpaid, "early")
     return installment_out(inst)
+
+
+# ---------- cards ----------
+@app.get("/api/cards")
+def list_cards(user: User = Depends(current_user), db: DB = Depends(get_db)):
+    cards = [P.card_out(c) for c in P.saved_cards(db, user)]
+    db.commit()
+    return cards
+
+
+class NewCardIn(BaseModel):
+    number: str
+    exp: str
+    cvv: str
+    holder: str = ""
+    save: bool = True
+    make_default: bool = False
+
+
+@app.post("/api/cards")
+def add_card(body: NewCardIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    try:
+        c = P.add_card(db, user, body.number, body.exp, body.cvv, body.holder, True, body.make_default)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    db.commit()
+    return P.card_out(c)
+
+
+def own_card(db: DB, user: User, card_id: int) -> Card:
+    c = db.get(Card, card_id)
+    if not c or c.user_id != user.id or not c.saved:
+        raise HTTPException(404, "Карта не найдена")
+    return c
+
+
+@app.post("/api/cards/{card_id}/default")
+def card_default(card_id: int, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    P.set_default(db, user, own_card(db, user, card_id))
+    db.commit()
+    return [P.card_out(c) for c in P.saved_cards(db, user)]
+
+
+@app.delete("/api/cards/{card_id}")
+def card_delete(card_id: int, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    c = own_card(db, user, card_id)
+    c.saved = False
+    if c.is_default:
+        rest = [x for x in P.saved_cards(db, user) if x.id != c.id]
+        P.set_default(db, user, rest[0] if rest else None)
+    db.commit()
+    return [P.card_out(x) for x in P.saved_cards(db, user)]
+
+
+# ---------- checkout with 3-D Secure ----------
+class CheckoutIn(BaseModel):
+    mode: str = "next"  # next | count | full
+    count: int = 1
+    card_id: int | None = None
+    new_card: NewCardIn | None = None
+
+
+@app.post("/api/installments/{inst_id}/checkout")
+def checkout(inst_id: int, body: CheckoutIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    inst = own_installment(db, user, inst_id)
+    unpaid = unpaid_of(inst)
+    if not unpaid:
+        raise HTTPException(400, "Рассрочка уже погашена")
+    if body.mode == "full":
+        pays, kind = unpaid, "early"
+    elif body.mode == "count":
+        if not 1 <= body.count <= len(unpaid):
+            raise HTTPException(422, f"Можно оплатить от 1 до {len(unpaid)} платежей")
+        pays, kind = unpaid[:body.count], ("early" if body.count == len(unpaid) else "payment")
+    else:
+        pays, kind = unpaid[:1], "payment"
+    if body.new_card:
+        nc = body.new_card
+        try:
+            card = P.add_card(db, user, nc.number, nc.exp, nc.cvv, nc.holder, nc.save, nc.make_default)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+    elif body.card_id:
+        card = own_card(db, user, body.card_id)
+    else:
+        card = P.default_card(db, user)
+    if not card:
+        raise HTTPException(400, "Выберите карту для оплаты")
+    tx = Transaction(user_id=user.id, installment_id=inst.id, card_id=card.id, kind=kind, amount=sum(p.amount for p in pays),
+                     payment_numbers=[p.number for p in pays])
+    db.add(tx)
+    db.flush()
+    code = create_otp(db, user.phone, f"3ds:{tx.id}")  # продакшен: код 3-D Secure отправляет банк-эмитент
+    return {"tx": P.tx_out(tx), "phone": user.phone, **({"dev_code": code} if DEV_MODE else {})}
+
+
+def own_tx(db: DB, user: User, tx_id: int) -> Transaction:
+    tx = db.get(Transaction, tx_id)
+    if not tx or tx.user_id != user.id:
+        raise HTTPException(404, "Операция не найдена")
+    return tx
+
+
+class ConfirmIn(BaseModel):
+    code: str
+
+
+@app.post("/api/transactions/{tx_id}/confirm")
+def confirm_tx(tx_id: int, body: ConfirmIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    tx = own_tx(db, user, tx_id)
+    if tx.status != "pending":
+        raise HTTPException(400, "Операция уже завершена")
+    check_otp(db, user.phone, f"3ds:{tx.id}", body.code.strip())
+    inst = tx.installment
+    pays = [p for p in inst.payments if p.number in tx.payment_numbers]
+    if any(p.paid_at for p in pays):
+        tx.status, tx.reason = "canceled", "Платёж уже внесён"
+    elif reason := P.decline_reason(tx.card):
+        tx.status, tx.reason = "declined", reason
+    else:
+        P.settle(db, user, inst, tx, pays)
+    db.commit()
+    return {"tx": P.tx_out(tx), "installment": installment_out(inst)}
+
+
+@app.post("/api/transactions/{tx_id}/cancel")
+def cancel_tx(tx_id: int, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    tx = own_tx(db, user, tx_id)
+    if tx.status == "pending":
+        tx.status, tx.reason = "canceled", "Отменено клиентом"
+        db.commit()
+    return P.tx_out(tx)
+
+
+@app.get("/api/transactions")
+def transactions(user: User = Depends(current_user), db: DB = Depends(get_db)):
+    rows = db.scalars(select(Transaction).where(Transaction.user_id == user.id, Transaction.status.in_(["success", "declined"]))
+                      .order_by(Transaction.id.desc()).limit(100))
+    return [P.tx_out(t) for t in rows]
 
 
 @app.post("/api/installments/{inst_id}/autopay")

@@ -133,3 +133,36 @@ class Notification(Base):
     read: Mapped[bool] = mapped_column(Boolean, default=False)
     sms: Mapped[bool] = mapped_column(Boolean, default=False)  # продублировано по SMS
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Card(Base):
+    """Привязанная карта. Номер и CVV не храним (PCI DSS): только токен эквайера, последние 4 цифры и срок."""
+    __tablename__ = "cards"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    brand: Mapped[str] = mapped_column(String(16))  # elcart | visa | mastercard | mir | unionpay | card
+    bank: Mapped[str] = mapped_column(String(40), default="")
+    last4: Mapped[str] = mapped_column(String(4))
+    holder: Mapped[str] = mapped_column(String(60), default="")
+    exp_month: Mapped[int] = mapped_column(Integer)
+    exp_year: Mapped[int] = mapped_column(Integer)
+    token: Mapped[str] = mapped_column(String(64))
+    saved: Mapped[bool] = mapped_column(Boolean, default=True)  # False — разовая карта, не показываем в списке
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    installment_id: Mapped[int] = mapped_column(ForeignKey("installments.id"))
+    card_id: Mapped[int | None] = mapped_column(ForeignKey("cards.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(12))  # payment | early | autopay
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | success | declined | canceled
+    amount: Mapped[int] = mapped_column(Integer)
+    payment_numbers: Mapped[list] = mapped_column(JSON, default=list)
+    reason: Mapped[str] = mapped_column(String(160), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    card: Mapped[Card | None] = relationship()
+    installment: Mapped[Installment] = relationship()

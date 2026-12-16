@@ -14,7 +14,7 @@ from .models import Notification, Installment, Payment, User, utcnow
 log = logging.getLogger("bereke.notify")
 
 DEFAULT_SETTINGS = {"push": True, "sms": True, "days": [3, 1, 0], "time": "10:00", "autopay": True, "status": True, "promo": False}
-PAYMENT_KINDS = {"reminder", "due", "autopay", "overdue"}
+PAYMENT_KINDS = {"reminder", "due", "autopay", "autopay_fail", "overdue"}
 OVERDUE_STEPS = (1, 3, 7)
 MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
 
@@ -60,7 +60,7 @@ def remaining(inst: Installment) -> int:
 def generate_reminders(db: DB, today: date | None = None, user_id: int | None = None, allow_autopay: bool = True) -> dict:
     """Создаёт напоминания на дату `today` и выполняет автосписания. Повторный запуск ничего не дублирует."""
     today = today or date.today()
-    stats = {"reminder": 0, "due": 0, "autopay": 0, "overdue": 0}
+    stats = {"reminder": 0, "due": 0, "autopay": 0, "autopay_fail": 0, "overdue": 0}
     q = select(Payment, Installment).join(Installment, Payment.installment_id == Installment.id).where(
         Payment.paid_at.is_(None), Installment.status == "active").order_by(Payment.due_date)
     if user_id:
@@ -80,16 +80,20 @@ def generate_reminders(db: DB, today: date | None = None, user_id: int | None = 
                     stats["reminder"] += 1
             continue
         if inst.auto_pay and allow_autopay:
-            pay.paid_at = utcnow()  # продакшен: рекуррентное списание через эквайринг (PayBox / Элкарт)
-            if all(p.paid_at for p in inst.payments):
-                inst.status = "closed"
-            left = remaining(inst)
-            if s["autopay"] and notify(db, user, "autopay", "Автосписание выполнено",
-                                       f"Списано {money(pay.amount)} с карты {user.card} · договор {a.number}. "
-                                       + (f"Осталось {money(left)}." if left else "Рассрочка полностью погашена!"),
-                                       inst.id, f"auto:{pay.id}"):
-                stats["autopay"] += 1
-            continue
+            from .payments import autopay_charge, label  # продакшен: рекуррентное списание по токену через эквайринг
+            ok, card, reason = autopay_charge(db, user, inst, pay)
+            if ok:
+                left = remaining(inst)
+                if s["autopay"] and notify(db, user, "autopay", "Автосписание выполнено",
+                                           f"Списано {money(pay.amount)} с карты {label(card)} · договор {a.number}. "
+                                           + (f"Осталось {money(left)}." if left else "Рассрочка полностью погашена!"),
+                                           inst.id, f"auto:{pay.id}"):
+                    stats["autopay"] += 1
+                continue
+            if notify(db, user, "autopay_fail", "Автосписание не прошло",
+                      f"Не удалось списать {money(pay.amount)} с карты {label(card)}: {reason}. Оплатите в приложении или привяжите другую карту.",
+                      inst.id, f"autofail:{pay.id}"):
+                stats["autopay_fail"] = stats.get("autopay_fail", 0) + 1
         if days == 0:
             if 0 in s["days"] and notify(db, user, "due", "Сегодня день платежа",
                                          f"{head}. Оплатите в приложении до 23:59, чтобы не было просрочки.", inst.id, f"due:{pay.id}"):

@@ -5,6 +5,7 @@ const NK = {
   reminder: ['calendar', 'var(--accent-50)', 'var(--amber-ink)'],
   due: ['clock', 'var(--brand-50)', 'var(--brand)'],
   autopay: ['card', 'var(--brand-50)', 'var(--brand)'],
+  autopay_fail: ['card', 'var(--danger-50)', 'var(--danger)'],
   overdue: ['info', 'var(--danger-50)', 'var(--danger)'],
   paid: ['check', 'var(--brand-50)', 'var(--brand)'],
   closed: ['shield', 'var(--brand-50)', 'var(--brand)'],
@@ -107,7 +108,7 @@ function reminderCard() {
       <div style="flex:1"><div class="subtitle" style="margin:0">${title}</div><div style="font-size:18px;font-weight:700" class="num">${fmt(next.next_amount)}</div><div class="subtitle" style="margin:0">${esc(next.device)}${next.auto_pay ? ' · автосписание' : ''}</div></div>
       <span class="muted">${I('right', 18, 2)}</span></button>`;
   return `<div class="remind-card ${cls}"><div class="rc-ico">${I(ic, 20, 2)}</div><div style="flex:1;min-width:0"><div class="rc-t">${title}</div><div class="rc-s">${sub}</div><div class="rc-d">${esc(next.device)} · договор ${esc(next.number)}</div></div>
-    <button class="btn btn-sm ${cls === 'late' ? 'btn-danger-solid' : 'btn-primary'}" onclick="payAct(${next.id},'pay')">Оплатить</button></div>`;
+    <button class="btn btn-sm ${cls === 'late' ? 'btn-danger-solid' : 'btn-primary'}" onclick="openPay(${next.id})">Оплатить</button></div>`;
 }
 
 /* ---------- настройки ---------- */
