@@ -274,3 +274,79 @@ def test_cards_and_checkout(client):
     r = client.post(f"/api/installments/{inst['id']}/checkout", json={"mode": "full"}, headers=h).json()
     ok = client.post(f"/api/transactions/{r['tx']['id']}/confirm", json={"code": r["dev_code"]}, headers=h).json()
     assert ok["installment"]["status"] == "Погашена" and ok["tx"]["kind"] == "early"
+
+
+def owner_login(c):
+    r = c.post("/api/auth/login", json={"phone": "+996 700 000 000", "password": "Owner2026"})
+    assert r.status_code == 200 and r.json()["need_2fa"]
+    assert c.post("/api/auth/2fa", json={"phone": "+996700000000", "code": "0000" if r.json()["dev_code"] != "0000" else "1111"}).status_code == 400
+    r = c.post("/api/auth/login", json={"phone": "+996 700 000 000", "password": "Owner2026"})
+    r = c.post("/api/auth/2fa", json={"phone": "+996700000000", "code": r.json()["dev_code"]})
+    assert r.status_code == 200 and r.json()["user"]["role"] == "owner"
+    return {"Authorization": "Bearer " + r.json()["token"]}
+
+
+def test_owner_access_and_dataset(client):
+    # владелец не входит по одному SMS-коду и не сбрасывает пароль по SMS
+    client.post("/api/auth/request-otp", json={"phone": "+996700000000"})
+    assert client.post("/api/auth/reset/start", json={"phone": "+996700000000"}).status_code == 403
+    staff = login(client, "+996 555 000 000")
+    assert client.get("/api/owner/dataset", headers=staff).status_code == 403
+    h = owner_login(client)
+    assert client.get("/api/admin/stats", headers=h).status_code == 200  # владельцу доступна и CRM
+    d = client.get("/api/owner/dataset", headers=h).json()
+    assert len(d["sellers"]) == 10 and len(d["apps"]) >= 290 and d["payouts"]
+    signed = [a for a in d["apps"] if a["status"] == "signed" and a["demo"]]
+    assert signed and all(a["inst"] and a["seller_id"] and a["commission_pct"] > 0 for a in signed)
+    # история согласована: оплачено всё, что не в просрочке и не в будущем; есть просрочка и досрочные погашения
+    today = __import__("datetime").date.today().isoformat()
+    overdue = [p for p in d["payments"] if p[4] is None and p[2] < today]
+    assert overdue and any(t[4] == "early" for t in d["txs"]) and any(t[5] == "declined" for t in d["txs"])
+    # выплаты продавцам не превышают их долю по договорам
+    for s in d["sellers"]:
+        owed = sum(a["price"] - a["down"] - services.commission(a["price"], a["commission_pct"]) for a in signed if a["seller_id"] == s["id"])
+        assert sum(p["amount"] for p in d["payouts"] if p["seller_id"] == s["id"]) <= owed
+
+
+def test_owner_sellers_and_blocking(client):
+    h = owner_login(client)
+    d = client.get("/api/owner/dataset", headers=h).json()
+    # продавец на проверке: его товары не на витрине
+    s = client.post("/api/owner/sellers", json={"name": "Тест Маркет", "inn": "01234567890123", "commission_pct": 4.5}, headers=h).json()
+    assert s["status"] == "pending"
+    assert client.post("/api/owner/sellers", json={"name": "X", "inn": "123"}, headers=h).status_code == 422
+    seller = next(x for x in d["sellers"] if x["name"] == "ГеймХаб")
+    n_before = len(client.get("/api/products").json())
+    assert client.put(f"/api/owner/sellers/{seller['id']}", json={"status": "blocked"}, headers=h).json()["status"] == "blocked"
+    assert len(client.get("/api/products").json()) == n_before - 4
+    assert client.post(f"/api/owner/sellers/{seller['id']}/payout", headers=h).status_code == 400
+    client.put(f"/api/owner/sellers/{seller['id']}", json={"status": "active", "commission_pct": 6}, headers=h)
+    assert len(client.get("/api/products").json()) == n_before
+    # выплата: создаётся на остаток, повторная — нечего платить
+    r = client.post(f"/api/owner/sellers/{seller['id']}/payout", headers=h)
+    if r.status_code == 200:
+        assert r.json()["amount"] > 0 and r.json()["reference"].startswith("ПП-")
+    assert client.post(f"/api/owner/sellers/{seller['id']}/payout", headers=h).status_code == 400
+    # блокировка пользователя завершает сессии и запрещает вход
+    uh = login(client, "+996 700 555 444")
+    uid = client.get("/api/me", headers=uh).json()["id"]
+    assert client.put(f"/api/owner/users/{uid}", json={"blocked": True, "credit_limit": 90000}, headers=h).json() == {"id": uid, "credit_limit": 90000, "blocked": True}
+    assert client.get("/api/me", headers=uh).status_code == 401
+    client.post("/api/auth/request-otp", json={"phone": "+996700555444"})
+    code = client.post("/api/auth/request-otp", json={"phone": "+996700555444"}).json()["dev_code"]
+    assert client.post("/api/auth/verify", json={"phone": "+996700555444", "code": code}).status_code == 403
+    client.put(f"/api/owner/users/{uid}", json={"blocked": False}, headers=h)
+    assert login(client, "+996 700 555 444")
+
+
+def test_new_application_snapshots_seller(client):
+    h = login(client, "+996 700 777 888")
+    client.patch("/api/me", json={"name": "Тестов Тест", "pin": "21512199512345"}, headers=h)
+    for kind in ("id", "id_back", "selfie"):
+        client.post(f"/api/kyc/{kind}", files={"file": ("a.jpg", io.BytesIO(b"\xff\xd8\xff" + b"0" * 2000), "image/jpeg")}, headers=h)
+    p = next(x for x in client.get("/api/products").json() if x["name"] == "iPhone 15")
+    a = client.post("/api/applications", json=dict(product_id=p["id"], storage=p["storages"][0], months=6, down_pct=0, employer="Ала-Тоо",
+                                                    income=200000, contact="+996 550 987 654"), headers=h).json()
+    assert a["number"] not in {x["number"] for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["demo"]}
+    row = next(x for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["id"] == a["id"])
+    assert row["seller_id"] == p["seller_id"] and row["commission_pct"] == 5.0 and not row["demo"]

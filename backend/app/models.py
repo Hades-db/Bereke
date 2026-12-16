@@ -27,6 +27,8 @@ class User(Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     notify_settings: Mapped[dict] = mapped_column(JSON, default=dict)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # заблокирован владельцем: вход запрещён
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)  # запись из демо-истории (web/demo-history.json)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -48,6 +50,34 @@ class Otp(Base):
     used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class Seller(Base):
+    """Продавец (магазин-партнёр): продаёт товары в рассрочку, Bereke платит ему цену за вычетом взноса и комиссии."""
+    __tablename__ = "sellers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    legal_name: Mapped[str] = mapped_column(String(120), default="")
+    inn: Mapped[str] = mapped_column(String(14), default="")
+    address: Mapped[str] = mapped_column(String(160), default="")
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    contact: Mapped[str] = mapped_column(String(80), default="")
+    bank: Mapped[str] = mapped_column(String(40), default="")
+    account: Mapped[str] = mapped_column(String(34), default="")
+    commission_pct: Mapped[float] = mapped_column(Float, default=5.0)
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | active | blocked
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Payout(Base):
+    """Выплата продавцу (банковский перевод по реквизитам)."""
+    __tablename__ = "payouts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    seller_id: Mapped[int] = mapped_column(ForeignKey("sellers.id"), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    reference: Mapped[str] = mapped_column(String(20), default="")
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 class Product(Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -63,6 +93,7 @@ class Product(Base):
     option_prices: Mapped[list] = mapped_column(JSON, default=list)  # точная цена каждого варианта (слитки по весу)
     colors: Mapped[list] = mapped_column(JSON, default=list)  # [{"name": .., "hex": ..}]
     popular: Mapped[int] = mapped_column(Integer, default=5)
+    seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -89,6 +120,9 @@ class Application(Base):
     score_note: Mapped[str] = mapped_column(String(255), default="")
     # new | review | approved | rejected | signed
     status: Mapped[str] = mapped_column(String(12), default="new")
+    seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
+    commission_pct: Mapped[float] = mapped_column(Float, default=0.0)  # комиссия продавца на момент сделки
+    demo: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     user: Mapped[User] = relationship()
     product: Mapped[Product] = relationship()

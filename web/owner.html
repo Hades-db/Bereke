@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bereke — панель владельца</title>
+<meta name="theme-color" content="#0F1512">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<script>(function(){try{var m=localStorage.getItem("bereke_theme")||"auto",d=m==="dark"||(m==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}})()</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="admin owner">
+<div id="root"></div>
+<div id="tip" class="viz-tip" hidden></div>
+<script src="art.js"></script>
+<script src="mock.js"></script>
+<script src="api.js"></script>
+<script src="owner.js"></script>
+</body>
+</html>

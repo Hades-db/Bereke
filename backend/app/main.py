@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session as DB
 from . import services
 from .db import Base, engine, get_db, SessionLocal
 from .models import utcnow  # noqa
-from .models import User, Session, Otp, Product, Application, Installment, Payment, Notification, Card, Transaction
+from .models import User, Session, Otp, Product, Application, Installment, Payment, Notification, Card, Transaction, Seller
 from . import payments as P
 from . import notify as N
+from . import history
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
 DEV_MODE = os.getenv("BEREKE_DEV", "1") == "1"  # dev: OTP codes are returned in API response
@@ -26,6 +27,9 @@ UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 ADMIN_PHONE = "+996555000000"
 DEMO_PHONE, DEMO_PASSWORD = "+996777123456", "Bereke2026"  # демо-клиент для презентации
+OWNER_PHONE, OWNER_PASSWORD = "+996700000000", "Owner2026"  # владелец: панель owner.html, вход по паролю + SMS-код
+DEMO_HISTORY = os.getenv("BEREKE_DEMO_HISTORY", "1") == "1"  # загрузить демо-историю бизнеса в пустую базу
+BLOCKED_MSG = "Аккаунт заблокирован. Обратитесь в поддержку Bereke: +996 312 000 000"
 
 app = FastAPI(title="Bereke API", version="0.1.0")
 
@@ -53,7 +57,7 @@ def product_out(p: Product) -> dict:
         "id": p.id, "category": p.category, "brand": p.brand, "name": p.name, "price": p.price,
         "option_label": p.option_label, "option_step": p.option_step, "option_prices": p.option_prices or [],
         "color_name": p.color_name, "color_hex": p.color_hex, "colors": product_colors(p),
-        "storages": p.storages, "popular": p.popular, "active": p.active,
+        "storages": p.storages, "popular": p.popular, "active": p.active, "seller_id": p.seller_id,
     }
 
 
@@ -84,11 +88,14 @@ def current_user(authorization: str = Header(default=""), db: DB = Depends(get_d
     s = db.get(Session, token) if token else None
     if not s:
         raise HTTPException(401, "Требуется авторизация")
-    return db.get(User, s.user_id)
+    user = db.get(User, s.user_id)
+    if user.blocked:
+        raise HTTPException(403, BLOCKED_MSG)
+    return user
 
 
 def admin_user(user: User = Depends(current_user)) -> User:
-    if user.role != "admin":
+    if user.role not in ("admin", "owner"):
         raise HTTPException(403, "Только для сотрудников Bereke")
     return user
 
@@ -161,6 +168,10 @@ def verify(body: VerifyIn, db: DB = Depends(get_db)):
     phone = norm_phone(body.phone)
     check_otp(db, phone, "login", body.code.strip())
     user = db.scalars(select(User).where(User.phone == phone)).first()
+    if user and user.blocked:
+        raise HTTPException(403, BLOCKED_MSG)
+    if user and user.role == "owner":
+        raise HTTPException(403, "Владелец входит по паролю и SMS-коду")
     if not user:
         user = User(phone=phone)
         db.add(user)
@@ -217,6 +228,23 @@ def login(body: LoginIn, db: DB = Depends(get_db)):
             db.commit()
         raise HTTPException(401, "Неверный номер телефона или пароль")
     user.failed_logins, user.locked_until = 0, None
+    if user.blocked:
+        db.commit()
+        raise HTTPException(403, BLOCKED_MSG)
+    if user.role == "owner":  # второй фактор: код из SMS на телефон владельца
+        db.commit()
+        code = create_otp(db, phone, "2fa")
+        return {"need_2fa": True, "phone": fmt_phone(phone), **({"dev_code": code} if DEV_MODE else {})}
+    return new_session(db, user)
+
+
+@app.post("/api/auth/2fa")
+def login_2fa(body: VerifyIn, db: DB = Depends(get_db)):
+    phone = norm_phone(body.phone)
+    check_otp(db, phone, "2fa", body.code.strip())
+    user = find_user(db, phone)
+    if not user or user.blocked:
+        raise HTTPException(403, BLOCKED_MSG)
     return new_session(db, user)
 
 
@@ -278,6 +306,9 @@ def register(body: RegisterIn, db: DB = Depends(get_db)):
 @app.post("/api/auth/reset/start")
 def reset_start(body: PhoneIn, db: DB = Depends(get_db)):
     phone = norm_phone(body.phone)
+    owner = find_user(db, phone)
+    if owner and owner.role == "owner":
+        raise HTTPException(403, "Пароль владельца восстанавливается только через службу безопасности")
     if not find_user(db, phone):
         raise HTTPException(404, "Аккаунт с этим номером не найден — зарегистрируйтесь")
     code = create_otp(db, phone, "reset")
@@ -400,16 +431,22 @@ CATEGORIES = [
 CATEGORY_IDS = {c for c, _ in CATEGORIES}
 
 
+def on_sale(db: DB):
+    """Товар на витрине, только если продавец активен (или товар без продавца — собственный)."""
+    inactive = select(Seller.id).where(Seller.status != "active")
+    return Product.seller_id.is_(None) | Product.seller_id.not_in(inactive)
+
+
 @app.get("/api/categories")
 def categories(db: DB = Depends(get_db)):
-    counts = dict(db.execute(select(Product.category, func.count()).where(Product.active == True)  # noqa: E712
+    counts = dict(db.execute(select(Product.category, func.count()).where(Product.active == True, on_sale(db))  # noqa: E712
                              .group_by(Product.category)).all())
     return [{"id": c, "name": n, "count": counts.get(c, 0)} for c, n in CATEGORIES]
 
 
 @app.get("/api/products")
 def products(category: str | None = None, db: DB = Depends(get_db)):
-    q = select(Product).where(Product.active == True).order_by(Product.popular.desc())  # noqa: E712
+    q = select(Product).where(Product.active == True, on_sale(db)).order_by(Product.popular.desc())  # noqa: E712
     if category:
         q = q.where(Product.category == category)
     return [product_out(p) for p in db.scalars(q)]
@@ -457,6 +494,9 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
     colors = [c["name"] for c in product_colors(p)]
     color = body.color if body.color in colors else colors[0]
     pts, decision, note = services.score(body.income, c["monthly"], c["total"], user.credit_limit)
+    seller = db.get(Seller, p.seller_id) if p.seller_id else None
+    if seller and seller.status != "active":
+        raise HTTPException(404, "Товар не найден")
     n = (db.scalar(select(func.count(Application.id))) or 0) + 1
     app_row = Application(
         number=f"BR-{4900 + n}-{date.today().year % 100:02d}", user_id=user.id, product_id=p.id,
@@ -464,6 +504,7 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
         down_pct=c["down_pct"], down_amount=c["down_amount"], monthly=c["monthly"],
         overpayment=c["overpayment"], total=c["total"], employer=body.employer.strip(),
         income=body.income, contact=body.contact.strip(), score=pts, score_note=note, status=decision,
+        seller_id=seller.id if seller else None, commission_pct=seller.commission_pct if seller else 0.0,
     )
     db.add(app_row)
     db.flush()
@@ -880,17 +921,26 @@ class ProductIn(BaseModel):
     colors: list[ColorIn] = []
     popular: int = 5
     active: bool = True
+    seller_id: int | None = None
 
 
 @app.get("/api/admin/products")
 def admin_products(_: User = Depends(admin_user), db: DB = Depends(get_db)):
-    return [product_out(p) for p in db.scalars(select(Product).order_by(Product.id))]
+    names = dict(db.execute(select(Seller.id, Seller.name)).all())
+    return [{**product_out(p), "seller": names.get(p.seller_id, "")} for p in db.scalars(select(Product).order_by(Product.id))]
+
+
+@app.get("/api/admin/sellers")
+def admin_sellers(_: User = Depends(admin_user), db: DB = Depends(get_db)):
+    return [{"id": s.id, "name": s.name, "status": s.status} for s in db.scalars(select(Seller).order_by(Seller.name))]
 
 
 @app.post("/api/admin/products")
 def admin_add_product(body: ProductIn, _: User = Depends(admin_user), db: DB = Depends(get_db)):
     if body.category not in CATEGORY_IDS:
         raise HTTPException(422, "Неизвестная категория")
+    if body.seller_id and not db.get(Seller, body.seller_id):
+        raise HTTPException(422, "Неизвестный продавец")
     p = Product(**body.model_dump())
     db.add(p)
     db.commit()
@@ -1007,7 +1057,11 @@ def seed(db: DB):
         db.add(User(phone=ADMIN_PHONE, name="Администратор Bereke", role="admin"))
     if not find_user(db, DEMO_PHONE):
         db.add(User(phone=DEMO_PHONE, name="Токтогулов Азамат", password_hash=services.hash_password(DEMO_PASSWORD)))
+    if not find_user(db, OWNER_PHONE):
+        db.add(User(phone=OWNER_PHONE, name="Владелец Bereke", role="owner", password_hash=services.hash_password(OWNER_PASSWORD)))
     db.commit()
+    if DEMO_HISTORY:
+        history.load(db, WEB_DIR / "demo-history.json")
 
 
 @app.on_event("startup")
@@ -1021,6 +1075,15 @@ def startup():
 @app.get("/admin")
 def admin_page():
     return FileResponse(WEB_DIR / "admin.html")
+
+
+@app.get("/owner")
+def owner_page():
+    return FileResponse(WEB_DIR / "owner.html")
+
+
+from .owner import router as owner_router  # noqa: E402  (импорт после зависимостей, на которые ссылается роутер)
+app.include_router(owner_router)
 
 
 # Web client is served from the root; relative asset paths also let /web run on any static host (demo mode).

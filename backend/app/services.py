@@ -97,3 +97,8 @@ def password_problem(password: str) -> str | None:
     if not re.search(r"[A-Za-zА-Яа-яЁё]", password) or not re.search(r"\d", password):
         return "Пароль должен содержать буквы и цифры"
     return None
+
+
+def commission(price: int, pct: float) -> int:
+    """Комиссия продавца (округление половины вверх — так же считает браузерный демо-режим)."""
+    return int(price * pct / 100 + 0.5)
