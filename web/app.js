@@ -4,7 +4,8 @@ const S = {
   me: null, tab: 'home', products: [], categories: [], cat: 'all', brand: 'Все', sort: 'popular', q: '', favs: new Set(JSON.parse(localStorage.getItem('bereke_favs') || '[]')),
   active: null, color: null, storage: null, months: 12, down: 0, calc: null,
   flow: false, step: 1, draft: null, application: null, installments: [], form: {}, consent: true, previews: {},
-  scoring: null, signFor: null, signCode: '', otpSent: false, devCode: '', phoneRaw: '',
+  scoring: null, signFor: null, signCode: '', otpSent: false, devCode: '', phoneRaw: localStorage.getItem('bereke_last_phone') || '',
+  screen: 'splash', sec: false, af: null, pin: null, onb: 0,
   instId: null, chat: false, chatLog: null, notifSeen: false, resendUntil: 0, resendFn: null,
 };
 const $ = (id) => document.getElementById(id);
@@ -45,9 +46,16 @@ function go(fn) { fn(); render(); $('screen').scrollTop = 0; }
 async function boot() {
   const tick = () => { const d = new Date(); $('clock').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
   tick(); setInterval(tick, 30000); setInterval(tickResend, 1000);
-  [S.products, S.categories] = await Promise.all([API.get('/products'), API.get('/categories')]);
-  if (API.token) { try { await loadUser(); } catch { API.setToken(''); } }
-  render();
+  const started = Date.now();
+  try {
+    [S.products, S.categories] = await Promise.all([API.get('/products'), API.get('/categories')]);
+    if (API.token) { try { await loadUser(); } catch { API.setToken(''); S.me = null; } }
+  } catch (e) { toast('Нет соединения с сервером', true); }
+  await sleep(Math.max(0, SPLASH_MS - (Date.now() - started)));   // заставка показывается не меньше SPLASH_MS
+  if (S.me) { const q = Quick.get(); S.screen = q && q.phone === S.me.phone ? 'lock' : null; S.pin = { mode: 'lock', buf: '', tries: 0 }; }
+  else S.screen = localStorage.getItem('bereke_onboarded') ? 'login' : 'onboarding';
+  render(); hideSplash();
+  if (S.screen === 'lock' && (Quick.get() || {}).faceid) setTimeout(faceUnlock, 700);
 }
 async function loadUser() {
   S.me = await API.get('/me');
@@ -57,10 +65,11 @@ async function loadUser() {
 }
 
 /* ---------- router ---------- */
-function goTab(t) { go(() => { S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; }); }
+function goTab(t) { go(() => { S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; }); }
 function back() {
   go(() => {
     if (S.chat) S.chat = false;
+    else if (S.sec) S.sec = false;
     else if (S.active) S.active = null;
     else if (S.instId) S.instId = null;
     else if (S.flow && !S.application && S.draft && S.step === 2) { saveForm(); S.step = 1; }
@@ -69,14 +78,17 @@ function back() {
 }
 function render() {
   const el = $('screen'), y = el.scrollTop;
-  const hl = S.active || S.flow ? 'catalog' : S.instId ? 'payments' : S.tab;
+  const hl = S.active || S.flow ? 'catalog' : S.instId ? 'payments' : S.sec ? 'profile' : S.tab;
   const tabs = [['home', 'home', 'Главная'], ['catalog', 'grid', 'Каталог'], ['payments', 'wallet', 'Платежи'], ['profile', 'user', 'Профиль']];
   const pending = !!(S.draft || S.application);
   $('tabBar').innerHTML = tabs.map(([k, ic, l]) => `<button class="tab ${hl === k ? 'active' : ''}" onclick="goTab('${k}')">${I(ic, 24, hl === k ? 2 : 1.6)}<span>${l}</span>${k === 'home' && pending ? '<span class="dot"></span>' : ''}</button>`).join('');
-  $('tabBar').classList.toggle('hidden', !S.me || S.chat);
-  el.style.paddingBottom = S.chat || !S.me ? '0' : '';
-  if (!S.me) el.innerHTML = authView();
+  const authScreen = S.screen === 'splash' ? '' : S.screen || (!S.me ? 'login' : '');
+  $('tabBar').classList.toggle('hidden', !!authScreen || S.screen === 'splash' || !S.me || S.chat);
+  el.style.paddingBottom = authScreen || S.chat || !S.me ? '0' : '';
+  if (S.screen === 'splash') el.innerHTML = '';
+  else if (authScreen) { S.screen = authScreen; el.innerHTML = authRender(); }
   else if (S.chat) el.innerHTML = chatView();
+  else if (S.sec) el.innerHTML = securityView();
   else if (S.active) el.innerHTML = productView();
   else if (S.flow) el.innerHTML = flowView();
   else if (S.instId) el.innerHTML = scheduleView();
@@ -94,17 +106,18 @@ const chatBtn = () => `<button class="nbtn" onclick="openChat()">${I('chat', 21)
 
 /* ---------- OTP inputs ---------- */
 const otpBoxes = (id, val = '') => `<div class="otp-row" id="${id}">${[0, 1, 2, 3].map((i) => `<input class="otp-box ${val[i] ? 'filled' : ''}" inputmode="numeric" autocomplete="one-time-code" maxlength="1" value="${esc(val[i] || '')}" oninput="otpInput(this)" onkeydown="otpKey(event,this)" onpaste="otpPaste(event,this)">`).join('')}</div>`;
+const OTP_DONE = { otpLogin: () => verifyOtp(), otpSign: () => sign(), otpReg: () => flowCheck(), otpReset: () => flowCheck() };
 const otpVal = (id) => [...document.querySelectorAll(`#${id} input`)].map((x) => x.value).join('');
 function otpInput(el) {
   el.value = el.value.replace(/\D/g, '').slice(-1); el.classList.toggle('filled', !!el.value);
   if (el.value && el.nextElementSibling) el.nextElementSibling.focus();
-  const id = el.parentElement.id; if (otpVal(id).length === 4) (id === 'otpLogin' ? verifyOtp : sign)();
+  const id = el.parentElement.id; if (otpVal(id).length === 4) OTP_DONE[id]();
 }
 function otpKey(e, el) { if (e.key === 'Backspace' && !el.value && el.previousElementSibling) el.previousElementSibling.focus(); }
 function otpPaste(e, el) {
   const d = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 4); if (!d) return; e.preventDefault();
   [...el.parentElement.children].forEach((x, i) => { x.value = d[i] || ''; x.classList.toggle('filled', !!x.value); });
-  if (d.length === 4) (el.parentElement.id === 'otpLogin' ? verifyOtp : sign)();
+  if (d.length === 4) OTP_DONE[el.parentElement.id]();
 }
 function startResend(sec, fn) { S.resendUntil = Date.now() + sec * 1000; S.resendFn = fn; }
 function tickResend() {
@@ -113,41 +126,7 @@ function tickResend() {
   el.innerHTML = left > 0 ? `Отправить повторно через ${left} сек` : `<button onclick="${S.resendFn}">Отправить код повторно</button>`;
 }
 
-/* ---------- auth ---------- */
-function authView() {
-  return `<div class="auth">
-    <div class="brand">${Brand.logo(40)}</div>
-    <h1>Вход по номеру телефона</h1><p class="lead">Войдите или зарегистрируйтесь</p>
-    <div class="phone-row"><div class="cc">${Brand.flag()}<span>+996</span>${I('down', 14, 2)}</div>
-      <input class="input" id="phone" inputmode="tel" placeholder="(700) 123-456" value="${esc(S.phoneRaw)}" maxlength="13" oninput="this.value=fmtPhone(this.value);S.phoneRaw=this.value" onkeydown="if(event.key==='Enter')requestOtp()"></div>
-    ${S.otpSent ? `<div class="otp-lbl">Введите код из SMS</div>${otpBoxes('otpLogin', S.devCode)}<div class="resend" id="resend"></div>
-      ${S.devCode ? `<div class="resend" style="margin-top:4px">Демо: код подставлен автоматически</div>` : ''}` : ''}
-    <button class="btn btn-primary" style="margin-top:20px" onclick="${S.otpSent ? 'verifyOtp()' : 'requestOtp()'}">${S.otpSent ? 'Продолжить' : 'Получить код'} ${I('arrow', 18, 2)}</button>
-    <button class="face" onclick="toast('Face ID станет доступен после первого входа')">${I('faceid', 36, 1.4)}</button>
-    <label class="check legal"><input type="checkbox" id="agree" ${S.consent ? 'checked' : ''} onchange="S.consent=this.checked"><span class="box">${I('check', 12, 3)}</span>
-      <span>Согласен с <a href="#" onclick="openTerms();return false">правилами сервиса</a> и <a href="#" onclick="openTerms();return false">политикой конфиденциальности</a> Bereke</span></label>
-  </div>`;
-}
-function fmtPhone(v) { const d = v.replace(/\D/g, '').slice(0, 9); if (!d) return ''; let s = '(' + d.slice(0, 3); if (d.length >= 3) s += ')'; if (d.length > 3) s += ' ' + d.slice(3, 6); if (d.length > 6) s += '-' + d.slice(6); return s; }
-const fullPhone = () => '+996' + S.phoneRaw.replace(/\D/g, '');
-function requestOtp(resend) {
-  act(async () => {
-    if (!S.consent) throw new Error('Примите правила сервиса, чтобы продолжить');
-    const r = await API.post('/auth/request-otp', { phone: fullPhone() });
-    S.otpSent = true; S.devCode = r.dev_code || ''; startResend(59, 'requestOtp(true)');
-    if (resend) toast('Код отправлен повторно');
-  });
-  setTimeout(() => { const f = document.querySelector('#otpLogin input'); if (f && !S.devCode) f.focus(); }, 50);
-}
-function verifyOtp() {
-  act(async () => {
-    const code = otpVal('otpLogin'); if (code.length < 4) throw new Error('Введите 4 цифры из SMS');
-    const r = await API.post('/auth/verify', { phone: fullPhone(), code });
-    API.setToken(r.token); S.otpSent = false; S.devCode = '';
-    if (r.user.role === 'admin') { location.href = 'admin.html'; return; }
-    await loadUser(); S.tab = 'home';
-  });
-}
+/* ---------- auth: см. auth.js (заставка, онбординг, вход, регистрация, PIN) ---------- */
 function openTerms() {
   $('docBody').innerHTML = `<div class="doc-text"><h4>Правила сервиса Bereke</h4><p>Сервис позволяет приобрести технику в рассрочку у партнёров Bereke. Решение принимается на основании данных ID-карты, селфи и кредитной истории (КИБ «Ишеним»).</p>
     <h4>Персональные данные</h4><p>Данные обрабатываются в соответствии с Законом КР «Об информации персонального характера», хранятся в зашифрованном виде и не передаются третьим лицам, кроме кредитного бюро и платёжных партнёров.</p>
@@ -157,7 +136,7 @@ function openTerms() {
 
 /* ---------- home ---------- */
 function homeView() {
-  const first = (S.me.name || '').split(' ')[1] || (S.me.name || '').split(' ')[0] || '';
+  const first = firstName(S.me.name);
   const a = S.application, d = S.draft;
   const next = S.installments.filter((i) => i.status === 'Активна' && i.next_date).sort((x, y) => x.next_date.localeCompare(y.next_date))[0];
   const pop = [...S.products].sort((x, y) => y.popular - x.popular).slice(0, 6);
@@ -469,14 +448,14 @@ function profileView() {
       ${li('docs', 'Мои договоры', active ? `<span class="badge badge-green">${active} ${plural(active, 'активный', 'активных', 'активных')}</span>` : `${S.installments.length}`, "goTab('payments')")}
       ${li('card', 'Привязанные карты', esc(m.card.split(' ')[0]) + ', Visa', 'changeCard()')}
       ${li('globe', 'Язык: Русский', 'Кыргызча', "toast('Кыргызча версия — в следующем релизе')")}
-      ${li('shield', 'Настройки безопасности & Face ID', '', "toast('Вход по Face ID будет доступен в мобильном приложении')")}
+      ${li('shield', 'Настройки безопасности & Face ID', Quick.get() ? (Quick.get().faceid ? 'Face ID' : 'Код') : '', 'go(()=>{S.sec=true})')}
       ${li('chat', 'Поддержка', '', 'openChat()')}
-      ${li('info', 'О приложении Bereke', 'v0.3.0', "openTerms()")}
+      ${li('info', 'О приложении Bereke', 'v0.4.0', 'openAbout()')}
       ${li('logout', 'Выйти из профиля', '', 'logout()', 'danger')}
     </div></div>`;
 }
 function changeCard() { act(async () => { S.me = await API.post('/me/card'); toast('Карта для автосписания: ' + S.me.card); }); }
-function logout() { if (!confirm('Выйти из профиля?')) return; API.setToken(''); Object.assign(S, { me: null, draft: null, application: null, installments: [], tab: 'home', otpSent: false, flow: false, instId: null, active: null, form: {}, previews: {} }); render(); }
+/* logout(): см. auth.js */
 
 /* ---------- chat ---------- */
 function openChat() {

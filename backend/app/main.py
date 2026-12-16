@@ -21,6 +21,7 @@ DEV_MODE = os.getenv("BEREKE_DEV", "1") == "1"  # dev: OTP codes are returned in
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 ADMIN_PHONE = "+996555000000"
+DEMO_PHONE, DEMO_PASSWORD = "+996777123456", "Bereke2026"  # демо-клиент для презентации
 
 app = FastAPI(title="Bereke API", version="0.1.0")
 
@@ -166,6 +167,162 @@ def verify(body: VerifyIn, db: DB = Depends(get_db)):
     return {"token": token, "user": me_out(user)}
 
 
+MAX_FAILED_LOGINS = 5
+LOCK_MINUTES = 5
+
+
+def new_session(db: DB, user: User) -> dict:
+    token = secrets.token_hex(24)
+    db.add(Session(token=token, user_id=user.id))
+    db.commit()
+    return {"token": token, "user": me_out(user)}
+
+
+def find_user(db: DB, phone: str) -> User | None:
+    return db.scalars(select(User).where(User.phone == phone)).first()
+
+
+def set_password(user: User, password: str):
+    problem = services.password_problem(password)
+    if problem:
+        raise HTTPException(422, problem)
+    user.password_hash = services.hash_password(password)
+    user.failed_logins = 0
+    user.locked_until = None
+
+
+class LoginIn(PhoneIn):
+    password: str
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn, db: DB = Depends(get_db)):
+    """Вход по телефону и паролю. После 5 неверных попыток вход блокируется на 5 минут."""
+    phone = norm_phone(body.phone)
+    user = find_user(db, phone)
+    if user and user.locked_until and user.locked_until > utcnow():
+        mins = max(1, round((user.locked_until - utcnow()).total_seconds() / 60))
+        raise HTTPException(429, f"Слишком много попыток. Попробуйте через {mins} мин. или восстановите пароль")
+    if user and not user.password_hash:
+        raise HTTPException(400, "Для этого номера пароль не задан — войдите по SMS-коду или восстановите пароль")
+    if not user or not services.check_password(body.password, user.password_hash):
+        if user:
+            user.failed_logins += 1
+            if user.failed_logins >= MAX_FAILED_LOGINS:
+                user.failed_logins, user.locked_until = 0, utcnow() + timedelta(minutes=LOCK_MINUTES)
+            db.commit()
+        raise HTTPException(401, "Неверный номер телефона или пароль")
+    user.failed_logins, user.locked_until = 0, None
+    return new_session(db, user)
+
+
+@app.post("/api/auth/register/start")
+def register_start(body: PhoneIn, db: DB = Depends(get_db)):
+    phone = norm_phone(body.phone)
+    user = find_user(db, phone)
+    if user and user.password_hash:
+        raise HTTPException(409, "Этот номер уже зарегистрирован — войдите или восстановите пароль")
+    code = create_otp(db, phone, "register")
+    return {"sent": True, **({"dev_code": code} if DEV_MODE else {})}
+
+
+class CodeIn(PhoneIn):
+    code: str
+
+
+@app.post("/api/auth/check-code/{purpose}")
+def check_code(purpose: str, body: CodeIn, db: DB = Depends(get_db)):
+    """Проверяет SMS-код без расходования: экран переходит к вводу пароля только с верным кодом."""
+    if purpose not in ("register", "reset"):
+        raise HTTPException(404, "Неизвестная операция")
+    phone = norm_phone(body.phone)
+    otp = db.scalars(select(Otp).where(Otp.phone == phone, Otp.purpose == purpose, Otp.used == False)  # noqa: E712
+                     .order_by(Otp.id.desc())).first()
+    if not otp or otp.expires_at < utcnow() or otp.attempts >= 5:
+        raise HTTPException(400, "Код недействителен или истёк, запросите новый")
+    if otp.code != body.code.strip():
+        otp.attempts += 1
+        db.commit()
+        raise HTTPException(400, "Неверный код")
+    return {"ok": True}
+
+
+class RegisterIn(CodeIn):
+    password: str
+    name: str | None = Field(default=None, max_length=120)
+
+
+@app.post("/api/auth/register")
+def register(body: RegisterIn, db: DB = Depends(get_db)):
+    phone = norm_phone(body.phone)
+    if services.password_problem(body.password):
+        raise HTTPException(422, services.password_problem(body.password))
+    user = find_user(db, phone)
+    if user and user.password_hash:
+        raise HTTPException(409, "Этот номер уже зарегистрирован — войдите или восстановите пароль")
+    check_otp(db, phone, "register", body.code.strip())
+    if not user:
+        user = User(phone=phone)
+        db.add(user)
+    if body.name and body.name.strip():
+        user.name = body.name.strip()
+    set_password(user, body.password)
+    db.commit()
+    return new_session(db, user)
+
+
+@app.post("/api/auth/reset/start")
+def reset_start(body: PhoneIn, db: DB = Depends(get_db)):
+    phone = norm_phone(body.phone)
+    if not find_user(db, phone):
+        raise HTTPException(404, "Аккаунт с этим номером не найден — зарегистрируйтесь")
+    code = create_otp(db, phone, "reset")
+    return {"sent": True, **({"dev_code": code} if DEV_MODE else {})}
+
+
+class ResetIn(CodeIn):
+    password: str
+
+
+@app.post("/api/auth/reset")
+def reset(body: ResetIn, db: DB = Depends(get_db)):
+    phone = norm_phone(body.phone)
+    if services.password_problem(body.password):
+        raise HTTPException(422, services.password_problem(body.password))
+    user = find_user(db, phone)
+    if not user:
+        raise HTTPException(404, "Аккаунт с этим номером не найден")
+    check_otp(db, phone, "reset", body.code.strip())
+    set_password(user, body.password)
+    for s in db.scalars(select(Session).where(Session.user_id == user.id)):
+        db.delete(s)  # после смены пароля завершаем все прежние сессии
+    db.commit()
+    return new_session(db, user)
+
+
+class PasswordChangeIn(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@app.post("/api/me/password")
+def change_password(body: PasswordChangeIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    if user.password_hash and not services.check_password(body.old_password, user.password_hash):
+        raise HTTPException(400, "Текущий пароль указан неверно")
+    set_password(user, body.new_password)
+    db.commit()
+    return me_out(user)
+
+
+@app.post("/api/auth/logout")
+def logout(authorization: str = Header(default=""), db: DB = Depends(get_db)):
+    s = db.get(Session, authorization.removeprefix("Bearer ").strip())
+    if s:
+        db.delete(s)
+        db.commit()
+    return {"ok": True}
+
+
 def kyc_done(u: User) -> bool:
     return bool(u.kyc_id and u.kyc_id_back and u.kyc_selfie)
 
@@ -173,7 +330,7 @@ def kyc_done(u: User) -> bool:
 def me_out(u: User) -> dict:
     return {
         "id": u.id, "phone": fmt_phone(u.phone), "name": u.name, "role": u.role,
-        "credit_limit": u.credit_limit, "card": u.card, "pin": u.pin or "",
+        "credit_limit": u.credit_limit, "card": u.card, "pin": u.pin or "", "has_password": bool(u.password_hash),
         "kyc_id": bool(u.kyc_id), "kyc_id_back": bool(u.kyc_id_back), "kyc_selfie": bool(u.kyc_selfie),
     }
 
@@ -583,6 +740,8 @@ def seed(db: DB):
                            colors=[{"name": c, "hex": h} for c, h in cols]))
     if not db.scalars(select(User).where(User.phone == ADMIN_PHONE)).first():
         db.add(User(phone=ADMIN_PHONE, name="Администратор Bereke", role="admin"))
+    if not find_user(db, DEMO_PHONE):
+        db.add(User(phone=DEMO_PHONE, name="Токтогулов Азамат", password_hash=services.hash_password(DEMO_PASSWORD)))
     db.commit()
 
 

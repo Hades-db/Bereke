@@ -150,3 +150,40 @@ def test_gold_and_jewelry(client):
     ring = next(p for p in client.get("/api/products?category=jewelry").json() if "Кольцо" in p["name"])
     prices = {client.post("/api/calc", json=dict(product_id=ring["id"], storage=s, months=6)).json()["price"] for s in ring["storages"]}
     assert prices == {ring["price"]}  # размер кольца не меняет цену
+
+
+def test_password_auth(client):
+    # демо-клиент входит по паролю
+    r = client.post("/api/auth/login", json={"phone": "+996 777 123 456", "password": "Bereke2026"})
+    assert r.status_code == 200 and r.json()["user"]["has_password"]
+    assert client.post("/api/auth/login", json={"phone": "+996 777 123 456", "password": "wrong123"}).status_code == 401
+    # регистрация: занятый номер, слабый пароль, неверный и верный код
+    assert client.post("/api/auth/register/start", json={"phone": "+996777123456"}).status_code == 409
+    ph = "+996 701 222 333"
+    code = client.post("/api/auth/register/start", json={"phone": ph}).json()["dev_code"]
+    bad = "0000" if code != "0000" else "1111"
+    assert client.post("/api/auth/check-code/register", json={"phone": ph, "code": bad}).status_code == 400
+    assert client.post("/api/auth/check-code/register", json={"phone": ph, "code": code}).status_code == 200
+    assert client.post("/api/auth/register", json={"phone": ph, "code": code, "password": "short"}).status_code == 422
+    assert client.post("/api/auth/register", json={"phone": ph, "code": code, "password": "onlyletters"}).status_code == 422
+    r = client.post("/api/auth/register", json={"phone": ph, "code": code, "password": "Secret123", "name": "Нурлан Абдыкадыров"})
+    assert r.status_code == 200 and r.json()["user"]["name"] == "Нурлан Абдыкадыров"
+    old = {"Authorization": "Bearer " + r.json()["token"]}
+    assert client.post("/api/auth/login", json={"phone": ph, "password": "Secret123"}).status_code == 200
+    # блокировка после 5 неверных паролей
+    for _ in range(5):
+        client.post("/api/auth/login", json={"phone": ph, "password": "Wrong1234"})
+    assert client.post("/api/auth/login", json={"phone": ph, "password": "Secret123"}).status_code == 429
+    # восстановление пароля снимает блокировку и завершает старые сессии
+    assert client.post("/api/auth/reset/start", json={"phone": "+996 709 000 000"}).status_code == 404
+    code = client.post("/api/auth/reset/start", json={"phone": ph}).json()["dev_code"]
+    r = client.post("/api/auth/reset", json={"phone": ph, "code": code, "password": "NewPass2026"})
+    assert r.status_code == 200
+    assert client.get("/api/me", headers=old).status_code == 401
+    assert client.post("/api/auth/login", json={"phone": ph, "password": "NewPass2026"}).status_code == 200
+    # смена пароля из профиля
+    h = {"Authorization": "Bearer " + r.json()["token"]}
+    assert client.post("/api/me/password", json={"old_password": "nope", "new_password": "Another2026"}, headers=h).status_code == 400
+    assert client.post("/api/me/password", json={"old_password": "NewPass2026", "new_password": "Another2026"}, headers=h).status_code == 200
+    client.post("/api/auth/logout", headers=h)
+    assert client.get("/api/me", headers=h).status_code == 401

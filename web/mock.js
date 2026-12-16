@@ -1,13 +1,14 @@
 /* Demo-режим: полная эмуляция API в браузере (localStorage). Включается автоматически,
    если бэкенд недоступен (например, статический хостинг) — для презентаций без сервера. */
 const Mock = (() => {
-  const KEY = 'bereke_mock_v4', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
+  const KEY = 'bereke_mock_v5', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
   // Сгенерировано из backend/app/main.py (SEED_PRODUCTS, CATEGORIES): category, brand, name, price, variants, label, step, popular, colors[, variant prices]
   const SEED = [["phones", "Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], "Память", 10000, 10, [["Desert Titanium", "#C8A68A"], ["Natural Titanium", "#BDB6AA"], ["Black Titanium", "#3B3B3D"]]], ["phones", "Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 10000, 9, [["Black", "#2E3035"], ["Blue", "#D5DEE6"], ["Pink", "#F2D9DA"]]], ["phones", "Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], "Память", 10000, 8, [["Titanium Gray", "#7E7D79"], ["Titanium Black", "#2F3033"], ["Titanium Violet", "#4F4A5C"]]], ["phones", "Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], "Память", 5000, 7, [["Awesome Navy", "#2B3445"], ["Awesome Lilac", "#CDBFE0"], ["Awesome Iceblue", "#C7DDEA"]]], ["phones", "Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], "Память", 8000, 6, [["Titan Blue", "#3E5A7A"], ["Titan Black", "#2B2B2D"], ["Titan Gray", "#9A9C9E"]]], ["phones", "Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], "Память", 5000, 8, [["Moonlight White", "#EEECE8"], ["Midnight Black", "#232427"], ["Aurora Purple", "#9C86C7"]]], ["laptops", "Apple", "MacBook Air 13 M3", 109900, ["8/256 ГБ", "16/512 ГБ", "24/1 ТБ"], "Конфигурация", 25000, 9, [["Midnight", "#2E3642"], ["Starlight", "#E3DCD0"], ["Space Gray", "#7D7E80"]]], ["laptops", "ASUS", "Vivobook 15 OLED", 52900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 7000, 7, [["Quiet Blue", "#3A4A66"], ["Cool Silver", "#C9CCCF"]]], ["laptops", "Lenovo", "IdeaPad Slim 5", 64900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 8000, 6, [["Cloud Grey", "#8E9196"], ["Abyss Blue", "#2D3B55"]]], ["tablets", "Apple", "iPad Air 11 M2", 69900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 12000, 8, [["Space Gray", "#6E6F72"], ["Blue", "#9DB3C9"], ["Purple", "#C8B9D8"]]], ["tablets", "Samsung", "Galaxy Tab S9 FE", 36900, ["128 ГБ", "256 ГБ"], "Память", 6000, 6, [["Gray", "#6F7378"], ["Mint", "#BFE3D3"], ["Lavender", "#CFC4E6"]]], ["tv", "Samsung", "Crystal UHD DU8000", 42900, ["50\"", "55\"", "65\""], "Диагональ", 12000, 8, [["Black", "#1F2022"]]], ["tv", "LG", "OLED evo C4", 129900, ["48\"", "55\""], "Диагональ", 20000, 7, [["Dark Silver", "#3A3B3E"]]], ["tv", "Xiaomi", "TV A Pro 2025", 24900, ["43\"", "50\"", "55\""], "Диагональ", 6000, 7, [["Black", "#1E1F21"]]], ["audio", "Apple", "AirPods Pro 2", 24900, ["USB-C"], "Версия", 0, 9, [["White", "#F4F4F2"]]], ["audio", "Sony", "WH-1000XM5", 32900, ["Стандарт"], "Комплект", 0, 7, [["Black", "#2A2A2C"], ["Silver", "#D9D6CF"], ["Midnight Blue", "#2C3A55"]]], ["audio", "JBL", "Tune 770NC", 9900, ["Стандарт"], "Комплект", 0, 6, [["Black", "#232325"], ["Blue", "#3E63B6"], ["White", "#EDEDEB"]]], ["watches", "Apple", "Watch Series 10", 39900, ["42 мм", "46 мм"], "Размер", 3000, 8, [["Jet Black", "#26272A"], ["Rose Gold", "#E3C3B5"], ["Silver", "#D6D8DA"]]], ["watches", "Samsung", "Galaxy Watch7", 22900, ["40 мм", "44 мм"], "Размер", 2500, 6, [["Green", "#4E5B4C"], ["Cream", "#E8E2D6"], ["Silver", "#C9CBCD"]]], ["appliances", "Samsung", "Холодильник RB38", 59900, ["385 л"], "Объём", 0, 7, [["Нержавейка", "#B9BDC1"], ["Графит", "#5A5D62"], ["Белый", "#F2F2F0"]]], ["appliances", "LG", "Стиральная машина AI DD", 34900, ["7 кг", "9 кг"], "Загрузка", 6000, 7, [["Белый", "#F3F3F1"], ["Графит", "#4D5055"]]], ["appliances", "Dyson", "Пылесос V15 Detect", 54900, ["Absolute"], "Комплектация", 0, 6, [["Yellow/Nickel", "#D8B13A"]]], ["gaming", "Sony", "PlayStation 5 Slim", 46900, ["Digital", "с дисководом"], "Версия", 6000, 9, [["White", "#F2F2F0"]]], ["gaming", "Nintendo", "Switch OLED", 29900, ["64 ГБ"], "Память", 0, 7, [["Neon Red/Blue", "#E60012"], ["White", "#EDEDEB"]]], ["jewelry", "SOKOLOV", "Кольцо с бриллиантом 0,3 кт", 89900, ["16", "16,5", "17", "17,5", "18"], "Размер", 0, 9, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"]]], ["jewelry", "SOKOLOV", "Серьги с бриллиантами", 64900, ["Пара"], "Комплект", 0, 8, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"]]], ["jewelry", "Bereke Gold", "Цепь «Бисмарк» 585", 54900, ["45 см", "50 см", "55 см"], "Длина", 6000, 8, [["Жёлтое золото 585", "#D9AE55"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Bereke Gold", "Обручальные кольца, пара", 39900, ["Подбор размера в салоне"], "Размеры", 0, 7, [["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Pandora", "Браслет Moments с шармами", 14900, ["17 см", "19 см", "21 см"], "Длина", 0, 6, [["Серебро 925", "#CFD3D6"], ["Розовое золото", "#E2A88F"]]], ["gold", "НБКР", "Мерный слиток золота 999,9", 11900, ["1 г", "2 г", "5 г", "10 г"], "Вес", 0, 9, [["Золото 999,9", "#D8B04C"]], [11900, 23400, 57500, 113900]], ["gold", "НБКР", "Мерный слиток серебра 999", 8900, ["50 г", "100 г", "250 г"], "Вес", 0, 6, [["Серебро 999", "#CDD1D5"]], [8900, 16900, 40900]]];
   const CATS = [["phones", "Смартфоны"], ["laptops", "Ноутбуки"], ["tablets", "Планшеты"], ["tv", "Телевизоры"], ["audio", "Наушники и аудио"], ["watches", "Умные часы"], ["appliances", "Бытовая техника"], ["gaming", "Игровые консоли"], ["jewelry", "Ювелирные украшения"], ["gold", "Золото и слитки"]];
   const RU = { new: 'Новая', review: 'На проверке', approved: 'Одобрено', rejected: 'Отказ', signed: 'Подписано' };
   let db = JSON.parse(localStorage.getItem(KEY) || 'null') || {
-    users: [{ id: 1, phone: ADMIN, name: 'Администратор Bereke', role: 'admin', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false }],
+    users: [{ id: 1, phone: ADMIN, name: 'Администратор Bereke', role: 'admin', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false },
+      { id: 2, phone: '+996777123456', name: 'Токтогулов Азамат', role: 'client', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false, pw: 'demo:Bereke2026', failed: 0, lockedUntil: 0 }],
     sessions: {}, products: SEED.map((s, i) => ({ id: i + 1, category: s[0], brand: s[1], name: s[2], price: s[3], storages: s[4], option_label: s[5], option_step: s[6], option_prices: s[9] || [], popular: s[7], color_name: s[8][0][0], color_hex: s[8][0][1], colors: s[8].map(([name, hex]) => ({ name, hex })), active: true })),
     apps: [], insts: [], otp: {},
   };
@@ -36,9 +37,16 @@ const Mock = (() => {
     return r <= 0.35 ? [pts, 'approved', `Нагрузка ${pc} от дохода`] : r <= 0.5 ? [pts, 'review', `Повышенная нагрузка ${pc} — ручная проверка`] : [pts, 'rejected', `Нагрузка ${pc} от дохода слишком высокая`];
   }
   const variantPrice = (p, v) => { const i = p.storages.indexOf(v); return p.option_prices && p.option_prices.length === p.storages.length ? p.option_prices[i] : p.price + i * (p.option_step ?? 10000); };
+  const sha = async (t) => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); };
+  const pwHash = async (ph, pw) => 'sha256:' + await sha('bereke:' + ph + ':' + pw);
+  const pwCheck = async (u, pw) => (u.pw && u.pw.startsWith('demo:') ? u.pw === 'demo:' + pw : u.pw === await pwHash(u.phone, pw));
+  const pwProblem = (pw) => (!pw || pw.length < 8 ? 'Пароль должен быть не короче 8 символов' : !/[A-Za-zА-Яа-яЁё]/.test(pw) || !/\d/.test(pw) ? 'Пароль должен содержать буквы и цифры' : null);
+  const otpNew = (ph, purpose) => { const c = String(Math.floor(1000 + Math.random() * 9000)); db.otp[ph + ':' + purpose] = c; return c; };
+  const session = (u) => { const t = Math.random().toString(16).slice(2) + Date.now().toString(16); db.sessions[t] = u.id; return { token: t, user: meOut(u) }; };
+  const newUser = (ph) => { const u = { id: db.users.length + 1, phone: ph, name: '', pin: '', role: 'client', credit_limit: 150000, card: 'Элкарт •••• 4821', kyc_id: false, kyc_id_back: false, kyc_selfie: false, failed: 0, lockedUntil: 0 }; db.users.push(u); return u; };
   const kycDone = (u) => !!(u.kyc_id && u.kyc_id_back && u.kyc_selfie);
   const colorsOf = (p) => p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }];
-  const meOut = (u) => ({ id: u.id, phone: phoneFmt(u.phone), name: u.name, role: u.role, credit_limit: u.credit_limit, card: u.card, pin: u.pin || '', kyc_id: !!u.kyc_id, kyc_id_back: !!u.kyc_id_back, kyc_selfie: !!u.kyc_selfie });
+  const meOut = (u) => ({ id: u.id, phone: phoneFmt(u.phone), name: u.name, role: u.role, credit_limit: u.credit_limit, card: u.card, pin: u.pin || '', has_password: !!u.pw, kyc_id: !!u.kyc_id, kyc_id_back: !!u.kyc_id_back, kyc_selfie: !!u.kyc_selfie });
   const appOut = (a, admin) => {
     const u = db.users.find((x) => x.id === a.user_id);
     const o = { id: a.id, number: a.number, device: a.device, storage: a.storage, color: a.color, product_id: a.product_id, price: a.price, financed: a.total - a.down_amount, months: a.months, down_pct: a.down_pct, down_amount: a.down_amount, monthly: a.monthly, overpayment: a.overpayment, total: a.total, status: a.status, status_ru: RU[a.status], score_note: a.score_note, created_at: a.created_at };
@@ -55,6 +63,40 @@ const Mock = (() => {
   async function handle(method, url, body, token, isForm) {
     const [path, qs] = url.split('?'); let m;
     const ok = (v) => { save(); return JSON.parse(JSON.stringify(v)); };
+    if (method === 'POST' && path === '/auth/login') {
+      const ph = normPhone(body.phone), u = db.users.find((x) => x.phone === ph);
+      if (u && u.lockedUntil > Date.now()) throw err(429, `Слишком много попыток. Попробуйте через ${Math.max(1, Math.round((u.lockedUntil - Date.now()) / 60000))} мин. или восстановите пароль`);
+      if (u && !u.pw) throw err(400, 'Для этого номера пароль не задан — войдите по SMS-коду или восстановите пароль');
+      if (!u || !(await pwCheck(u, body.password || ''))) {
+        if (u) { u.failed = (u.failed || 0) + 1; if (u.failed >= 5) { u.failed = 0; u.lockedUntil = Date.now() + 5 * 60000; } save(); }
+        throw err(401, 'Неверный номер телефона или пароль');
+      }
+      u.failed = 0; u.lockedUntil = 0; return ok(session(u));
+    }
+    if (method === 'POST' && (m = path.match(/^\/auth\/(register|reset)\/start$/))) {
+      const ph = normPhone(body.phone), u = db.users.find((x) => x.phone === ph);
+      if (m[1] === 'register' && u && u.pw) throw err(409, 'Этот номер уже зарегистрирован — войдите или восстановите пароль');
+      if (m[1] === 'reset' && !u) throw err(404, 'Аккаунт с этим номером не найден — зарегистрируйтесь');
+      return ok({ sent: true, dev_code: otpNew(ph, m[1]) });
+    }
+    if (method === 'POST' && (m = path.match(/^\/auth\/check-code\/(register|reset)$/))) {
+      if (db.otp[normPhone(body.phone) + ':' + m[1]] !== String(body.code).trim()) throw err(400, 'Неверный код');
+      return { ok: true };
+    }
+    if (method === 'POST' && (m = path.match(/^\/auth\/(register|reset)$/))) {
+      const ph = normPhone(body.phone); let u = db.users.find((x) => x.phone === ph);
+      const pr = pwProblem(body.password); if (pr) throw err(422, pr);
+      if (m[1] === 'register' && u && u.pw) throw err(409, 'Этот номер уже зарегистрирован — войдите или восстановите пароль');
+      if (m[1] === 'reset' && !u) throw err(404, 'Аккаунт с этим номером не найден');
+      if (db.otp[ph + ':' + m[1]] !== String(body.code).trim()) throw err(400, 'Код недействителен или истёк, запросите новый');
+      delete db.otp[ph + ':' + m[1]];
+      if (!u) u = newUser(ph);
+      if (body.name && body.name.trim()) u.name = body.name.trim();
+      u.pw = await pwHash(ph, body.password); u.failed = 0; u.lockedUntil = 0;
+      if (m[1] === 'reset') Object.keys(db.sessions).forEach((t) => { if (db.sessions[t] === u.id) delete db.sessions[t]; });
+      return ok(session(u));
+    }
+    if (method === 'POST' && path === '/auth/logout') { delete db.sessions[token]; return ok({ ok: true }); }
     if (method === 'POST' && path === '/auth/request-otp') { const ph = normPhone(body.phone); db.otp[ph + ':login'] = '4829'; return ok({ sent: true, dev_code: '4829' }); }
     if (method === 'POST' && path === '/auth/verify') {
       const ph = normPhone(body.phone);
@@ -81,6 +123,11 @@ const Mock = (() => {
         save();
       }
       return meOut(u);
+    }
+    if (method === 'POST' && path === '/me/password') {
+      if (u.pw && !(await pwCheck(u, body.old_password || ''))) throw err(400, 'Текущий пароль указан неверно');
+      const pr = pwProblem(body.new_password); if (pr) throw err(422, pr);
+      u.pw = await pwHash(u.phone, body.new_password); return ok(meOut(u));
     }
     if (method === 'POST' && path === '/me/card') { u.card = u.card.includes('4821') ? 'Visa MBank •••• 9104' : 'Элкарт •••• 4821'; return ok(meOut(u)); }
     if (method === 'POST' && (m = path.match(/^\/kyc\/(id|id_back|selfie)$/))) { u['kyc_' + m[1]] = true; return ok(meOut(u)); }

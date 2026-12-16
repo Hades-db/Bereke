@@ -23,6 +23,9 @@ class User(Base):
     kyc_id_back: Mapped[str | None] = mapped_column(String(255), nullable=True)
     pin: Mapped[str | None] = mapped_column(String(14), nullable=True)  # персональный идентификационный номер КР
     card: Mapped[str] = mapped_column(String(60), default="Элкарт •••• 4821")
+    password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 

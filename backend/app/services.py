@@ -1,5 +1,9 @@
 """Business logic: installment calculation, scoring, payment schedule."""
 import calendar
+import hashlib
+import hmac
+import re
+import secrets
 from datetime import date
 
 TERMS = (3, 6, 12, 24)
@@ -63,3 +67,33 @@ def build_schedule(start: date, months: int, total: int, down: int) -> list[dict
         amount = base if i < months else financed - base * (months - 1)
         rows.append({"number": i, "due_date": add_months(start, i), "amount": amount})
     return rows
+
+
+# ---------- passwords ----------
+PBKDF2_ROUNDS = 120_000
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ROUNDS)
+    return f"pbkdf2_sha256${PBKDF2_ROUNDS}${salt.hex()}${digest.hex()}"
+
+
+def check_password(password: str, stored: str | None) -> bool:
+    if not stored:
+        return False
+    try:
+        _, rounds, salt, digest = stored.split("$")
+        calc = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds))
+        return hmac.compare_digest(calc.hex(), digest)
+    except ValueError:
+        return False
+
+
+def password_problem(password: str) -> str | None:
+    """Return a human-readable reason the password is too weak, or None."""
+    if len(password) < 8:
+        return "Пароль должен быть не короче 8 символов"
+    if not re.search(r"[A-Za-zА-Яа-яЁё]", password) or not re.search(r"\d", password):
+        return "Пароль должен содержать буквы и цифры"
+    return None

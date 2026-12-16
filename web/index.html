@@ -15,7 +15,7 @@
 </head>
 <body>
 <div class="stage-title"><b>BEREKE</b><i></i>Мобильное приложение рассрочки в Кыргызстане</div>
-<div class="device" id="device">
+<div class="device is-splash" id="device">
   <div class="statusbar">
     <span id="clock">9:41</span><div class="island"></div>
     <div class="sys">
@@ -23,6 +23,21 @@
       <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.3c2.4 0 4.6.9 6.2 2.5l1.2-1.2A10.4 10.4 0 0 0 8 .6 10.4 10.4 0 0 0 .6 3.6l1.2 1.2A8.7 8.7 0 0 1 8 2.3Zm0 3.4c1.5 0 2.9.6 3.9 1.6l1.2-1.2A7.2 7.2 0 0 0 8 4c-2 0-3.8.8-5.1 2.1l1.2 1.2c1-1 2.4-1.6 3.9-1.6Zm0 3.4c.6 0 1.1.2 1.5.6L8 11.2 6.5 9.7c.4-.4.9-.6 1.5-.6Z"/></svg>
       <svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x=".5" y=".5" width="23" height="12" rx="3.5" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="20" height="9" rx="2" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2Z" fill="currentColor" opacity=".45"/></svg>
     </div>
+  </div>
+  <div class="splash" id="splash" aria-label="Bereke">
+    <div class="splash-glow"></div>
+    <div class="splash-center">
+      <svg class="splash-mark" width="104" height="104" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <g transform="rotate(45 20 20)" stroke="#fff" stroke-width="3.1" stroke-linejoin="round">
+          <rect class="sq sq1" x="8.5" y="8.5" width="10" height="10" rx="2.2"/><rect class="sq sq2" x="21.5" y="8.5" width="10" height="10" rx="2.2"/>
+          <rect class="sq sq3" x="21.5" y="21.5" width="10" height="10" rx="2.2"/><rect class="sq sq4" x="8.5" y="21.5" width="10" height="10" rx="2.2"/>
+        </g>
+        <g transform="rotate(45 20 20)"><rect class="core" x="17.4" y="17.4" width="5.2" height="5.2" rx="1" fill="#F6C65B"/></g>
+      </svg>
+      <div class="splash-word"><span>B</span><span>e</span><span>r</span><span>e</span><span>k</span><span>e</span></div>
+      <div class="splash-tag">Рассрочка без переплат</div>
+    </div>
+    <div class="splash-foot"><div class="splash-bar"><i></i></div><span>Bereke Finance · Бишкек</span></div>
   </div>
   <main class="screen" id="screen"></main>
   <nav class="tabbar" id="tabBar"></nav>
@@ -32,6 +47,12 @@
     <div class="sheet"><div class="grab"></div>
       <div class="sheet-head"><span></span><h3>Уведомления</h3><button class="done" onclick="closeSheet('notifSheet')">Готово</button></div>
       <div class="sheet-body" id="notifList"></div>
+    </div>
+  </div>
+  <div class="sheet-overlay" id="aboutSheet" onclick="if(event.target===this)closeSheet('aboutSheet')">
+    <div class="sheet"><div class="grab"></div>
+      <div class="sheet-head"><span></span><h3>О приложении</h3><button class="done" onclick="closeSheet('aboutSheet')">Готово</button></div>
+      <div class="sheet-body" id="aboutBody"></div>
     </div>
   </div>
   <div class="sheet-overlay" id="docSheet" onclick="if(event.target===this)closeSheet('docSheet')">
@@ -44,6 +65,7 @@
 <script src="art.js"></script>
 <script src="mock.js"></script>
 <script src="api.js"></script>
+<script src="auth.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
