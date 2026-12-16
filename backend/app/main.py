@@ -46,7 +46,7 @@ def product_colors(p: Product) -> list[dict]:
 def product_out(p: Product) -> dict:
     return {
         "id": p.id, "category": p.category, "brand": p.brand, "name": p.name, "price": p.price,
-        "option_label": p.option_label, "option_step": p.option_step,
+        "option_label": p.option_label, "option_step": p.option_step, "option_prices": p.option_prices or [],
         "color_name": p.color_name, "color_hex": p.color_hex, "colors": product_colors(p),
         "storages": p.storages, "popular": p.popular, "active": p.active,
     }
@@ -230,6 +230,7 @@ async def upload_kyc(kind: str, file: UploadFile = File(...), user: User = Depen
 CATEGORIES = [
     ("phones", "Смартфоны"), ("laptops", "Ноутбуки"), ("tablets", "Планшеты"), ("tv", "Телевизоры"),
     ("audio", "Наушники и аудио"), ("watches", "Умные часы"), ("appliances", "Бытовая техника"), ("gaming", "Игровые консоли"),
+    ("jewelry", "Ювелирные украшения"), ("gold", "Золото и слитки"),
 ]
 CATEGORY_IDS = {c for c, _ in CATEGORIES}
 
@@ -263,7 +264,7 @@ def calc(body: CalcIn, db: DB = Depends(get_db)):
     if not p or not p.active or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
     try:
-        return services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step), body.months, body.down_pct)
+        return services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
     except ValueError as e:
         raise HTTPException(422, str(e))
 
@@ -285,7 +286,7 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
     if not p or not p.active or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
     try:
-        c = services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step), body.months, body.down_pct)
+        c = services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
     except ValueError as e:
         raise HTTPException(422, str(e))
     colors = [c["name"] for c in product_colors(p)]
@@ -447,6 +448,7 @@ class ProductIn(BaseModel):
     category: str = "phones"
     option_label: str = Field(default="Память", max_length=30)
     option_step: int = Field(default=10000, ge=0)
+    option_prices: list[int] = []
     brand: str = Field(min_length=1, max_length=40)
     name: str = Field(min_length=1, max_length=80)
     price: int = Field(gt=0)
@@ -505,7 +507,7 @@ def admin_set_limit(uid: int, body: LimitIn, _: User = Depends(admin_user), db: 
 
 
 # ---------- seed & static ----------
-# category, brand, name, base price, variants, variant label, price step per variant, popularity, colours
+# category, brand, name, base price, variants, variant label, price step per variant, popularity, colours[, exact variant prices]
 SEED_PRODUCTS = [
     ("phones", "Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], "Память", 10000, 10,
      [("Desert Titanium", "#C8A68A"), ("Natural Titanium", "#BDB6AA"), ("Black Titanium", "#3B3B3D")]),
@@ -555,13 +557,28 @@ SEED_PRODUCTS = [
      [("White", "#F2F2F0")]),
     ("gaming", "Nintendo", "Switch OLED", 29900, ["64 ГБ"], "Память", 0, 7,
      [("Neon Red/Blue", "#E60012"), ("White", "#EDEDEB")]),
+    ("jewelry", "SOKOLOV", "Кольцо с бриллиантом 0,3 кт", 89900, ["16", "16,5", "17", "17,5", "18"], "Размер", 0, 9,
+     [("Белое золото 585", "#E4E4E1"), ("Жёлтое золото 585", "#D9AE55"), ("Розовое золото 585", "#E2A88F")]),
+    ("jewelry", "SOKOLOV", "Серьги с бриллиантами", 64900, ["Пара"], "Комплект", 0, 8,
+     [("Белое золото 585", "#E4E4E1"), ("Жёлтое золото 585", "#D9AE55")]),
+    ("jewelry", "Bereke Gold", "Цепь «Бисмарк» 585", 54900, ["45 см", "50 см", "55 см"], "Длина", 6000, 8,
+     [("Жёлтое золото 585", "#D9AE55"), ("Белое золото 585", "#E4E4E1")]),
+    ("jewelry", "Bereke Gold", "Обручальные кольца, пара", 39900, ["Подбор размера в салоне"], "Размеры", 0, 7,
+     [("Жёлтое золото 585", "#D9AE55"), ("Розовое золото 585", "#E2A88F"), ("Белое золото 585", "#E4E4E1")]),
+    ("jewelry", "Pandora", "Браслет Moments с шармами", 14900, ["17 см", "19 см", "21 см"], "Длина", 0, 6,
+     [("Серебро 925", "#CFD3D6"), ("Розовое золото", "#E2A88F")]),
+    ("gold", "НБКР", "Мерный слиток золота 999,9", 11900, ["1 г", "2 г", "5 г", "10 г"], "Вес", 0, 9,
+     [("Золото 999,9", "#D8B04C")], [11900, 23400, 57500, 113900]),
+    ("gold", "НБКР", "Мерный слиток серебра 999", 8900, ["50 г", "100 г", "250 г"], "Вес", 0, 6,
+     [("Серебро 999", "#CDD1D5")], [8900, 16900, 40900]),
 ]
 
 
 def seed(db: DB):
     if not db.scalar(select(func.count(Product.id))):
-        for cat, b, n, pr, st, lbl, step, po, cols in SEED_PRODUCTS:
+        for cat, b, n, pr, st, lbl, step, po, cols, *prices in SEED_PRODUCTS:
             db.add(Product(category=cat, brand=b, name=n, price=pr, storages=st, option_label=lbl, option_step=step,
+                           option_prices=prices[0] if prices else [],
                            popular=po, color_name=cols[0][0], color_hex=cols[0][1],
                            colors=[{"name": c, "hex": h} for c, h in cols]))
     if not db.scalars(select(User).where(User.phone == ADMIN_PHONE)).first():

@@ -133,9 +133,20 @@ def test_over_limit_rejected(client):
 
 def test_categories(client):
     cats = client.get("/api/categories").json()
-    assert len(cats) == 8 and all(c["count"] > 0 for c in cats)
+    assert len(cats) == 10 and all(c["count"] > 0 for c in cats)
     tvs = client.get("/api/products?category=tv").json()
     assert tvs and all(p["category"] == "tv" and p["option_label"] == "Диагональ" for p in tvs)
     tv = tvs[0]
     big = client.post("/api/calc", json=dict(product_id=tv["id"], storage=tv["storages"][1], months=12)).json()
     assert big["price"] == tv["price"] + tv["option_step"]
+
+
+def test_gold_and_jewelry(client):
+    bar = client.get("/api/products?category=gold").json()[0]
+    assert bar["option_label"] == "Вес" and len(bar["option_prices"]) == len(bar["storages"])
+    for i, w in enumerate(bar["storages"]):
+        c = client.post("/api/calc", json=dict(product_id=bar["id"], storage=w, months=12)).json()
+        assert c["price"] == bar["option_prices"][i]
+    ring = next(p for p in client.get("/api/products?category=jewelry").json() if "Кольцо" in p["name"])
+    prices = {client.post("/api/calc", json=dict(product_id=ring["id"], storage=s, months=6)).json()["price"] for s in ring["storages"]}
+    assert prices == {ring["price"]}  # размер кольца не меняет цену

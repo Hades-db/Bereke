@@ -191,10 +191,10 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .how b { display: flex; width: 24px; height: 24px; border-radius: 50%; background: var(--brand-50); color: var(--brand); align-items: center; justify-content: center; font-size: 12px; margin-bottom: 8px; }
 
 /* ---------- categories ---------- */
-.cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.cat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px 9px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 500; color: var(--ink-2); transition: border-color .15s; }
+.cats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.cat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px 3px 8px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 10.5px; white-space: nowrap; font-weight: 500; color: var(--ink-2); transition: border-color .15s; }
 .cat:hover { border-color: var(--brand-100); }
-.cat .art { height: 46px; width: 100%; display: flex; align-items: center; justify-content: center; background: var(--img-bg); border-radius: 9px; }
+.cat .art { height: 42px; width: 100%; display: flex; align-items: center; justify-content: center; background: var(--img-bg); border-radius: 9px; }
 .cat-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 12px -16px 0; padding: 0 16px; }
 .cat-tabs::-webkit-scrollbar { display: none; }
 .cat-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--ink-2); }
@@ -415,3 +415,15 @@ html[data-theme="dark"] .demo-badge { background: rgba(42,48,54,.92); }
 .limit-hero .btn { color: #12704C; }
 html[data-theme="dark"] .pcard .img svg, html[data-theme="dark"] .hero svg, html[data-theme="dark"] .mini .img svg, html[data-theme="dark"] .cat .art svg,
 html[data-theme="dark"] .th svg, html[data-theme="dark"] .limit-hero ~ * .art svg { filter: drop-shadow(0 0 .8px rgba(255,255,255,.35)) drop-shadow(0 10px 14px rgba(0,0,0,.55)); }
+
+/* ---------- gold & jewelry ---------- */
+.gold-promo { width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 14px 14px 14px 16px; border-radius: 14px; color: #3A2A06; overflow: hidden; position: relative;
+  background: linear-gradient(120deg, #F8E7B4 0%, #EBC968 45%, #D4A63F 100%); border: 1px solid rgba(160,120,20,.25); }
+.gold-promo .k { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
+.gold-promo .t { font-size: 18px; font-weight: 700; margin-top: 2px; }
+.gold-promo .s { font-size: 12px; margin-top: 3px; opacity: .85; }
+.gold-promo .art { flex-shrink: 0; transform: rotate(6deg); filter: drop-shadow(0 6px 10px rgba(80,55,0,.3)); }
+.note-gold { display: flex; gap: 10px; align-items: flex-start; background: var(--accent-50); border-radius: 12px; padding: 11px 12px; margin: -4px 0 14px; font-size: 12px; line-height: 1.45; color: var(--ink-2); }
+.note-gold .ic { color: var(--amber-ink); margin-top: 1px; }
+.note-gold b { display: block; color: var(--ink); font-size: 13px; margin-bottom: 2px; }
+.note-gold span { display: block; }

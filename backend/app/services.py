@@ -14,8 +14,11 @@ def add_months(d: date, n: int) -> date:
     return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
 
 
-def final_price(base: int, storages: list, storage: str, step: int = STORAGE_STEP) -> int:
-    return base + storages.index(storage) * step
+def final_price(base: int, storages: list, storage: str, step: int = STORAGE_STEP, prices: list | None = None) -> int:
+    i = storages.index(storage)
+    if prices and len(prices) == len(storages):  # у варианта своя цена (например, слиток 1/2/5/10 г)
+        return int(prices[i])
+    return base + i * step
 
 
 def calc(price: int, months: int, down_pct: int) -> dict:

@@ -56,6 +56,7 @@ class Product(Base):
     storages: Mapped[list] = mapped_column(JSON)  # варианты товара (память, диагональ, объём ...)
     option_label: Mapped[str] = mapped_column(String(30), default="Память")
     option_step: Mapped[int] = mapped_column(Integer, default=10000)  # доплата за каждый следующий вариант
+    option_prices: Mapped[list] = mapped_column(JSON, default=list)  # точная цена каждого варианта (слитки по весу)
     colors: Mapped[list] = mapped_column(JSON, default=list)  # [{"name": .., "hex": ..}]
     popular: Mapped[int] = mapped_column(Integer, default=5)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

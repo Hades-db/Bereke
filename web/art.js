@@ -122,14 +122,64 @@ const Art = (() => {
     return [[22, '#FA114F'], [16, '#A6FF00'], [10, '#00F0FF']].map(([r, c], i) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-opacity=".22" stroke-width="5"/>
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${2 * Math.PI * r * [.75, .6, .85][i]} 999" transform="rotate(-90 ${cx} ${cy})"/>`).join('');
   }
+
+  /* ---------- украшения и слитки ---------- */
+  const gemDefs = (id) => `<linearGradient id="${id}gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".45" stop-color="#DDEBF5"/><stop offset=".7" stop-color="#A9C3D8"/><stop offset="1" stop-color="#F4FAFF"/></linearGradient>
+    <linearGradient id="${id}band" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(JC, 40)}"/><stop offset=".35" stop-color="${JC}"/><stop offset=".7" stop-color="${shade(JC, -22)}"/><stop offset="1" stop-color="${shade(JC, 15)}"/></linearGradient>`;
+  let JC = '#D9AE55';
+  const band = (cx, cy, rx, ry, w, id, rot = 0) => `<g transform="rotate(${rot} ${cx} ${cy})"><path fill-rule="evenodd" fill="url(#${id}band)" stroke="${shade(JC, -35)}" stroke-width=".7"
+      d="M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0ZM${cx - rx + w} ${cy}a${rx - w} ${ry - w * .85} 0 1 0 ${2 * (rx - w)} 0a${rx - w} ${ry - w * .85} 0 1 0 ${-2 * (rx - w)} 0Z"/>
+    <ellipse cx="${cx}" cy="${cy}" rx="${rx - w}" ry="${ry - w * .85}" fill="none" stroke="${shade(JC, -45)}" stroke-width="1.4" opacity=".5"/>
+    <path d="M${cx - rx * .8} ${cy - ry * .55}A${rx} ${ry} 0 0 1 ${cx + rx * .3} ${cy - ry * .97}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".55"/></g>`;
+  const gem = (x, y, s, id) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-12 -4-6-12h12l6 8L0 14Z" fill="url(#${id}gem)" stroke="#8FA9BE" stroke-width=".6"/>
+    <path d="M-12-4h24M-6-12-3-4 0 14 3-4 6-12M-3-4 0-12 3-4" fill="none" stroke="#8FA9BE" stroke-width=".5" opacity=".8"/><path d="M-5-10-2-5" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></g>`;
+  const sparkle = (x, y, r) => `<path d="M${x} ${y - r}C${x + r * .15} ${y - r * .15} ${x + r * .15} ${y - r * .15} ${x + r} ${y}C${x + r * .15} ${y + r * .15} ${x + r * .15} ${y + r * .15} ${x} ${y + r}C${x - r * .15} ${y + r * .15} ${x - r * .15} ${y + r * .15} ${x - r} ${y}C${x - r * .15} ${y - r * .15} ${x - r * .15} ${y - r * .15} ${x} ${y - r}Z" fill="#fff" opacity=".9"/>`;
+  Object.assign(SHAPES, {
+    ring: [160, 160, (p, id) => `<defs>${gemDefs(id)}</defs>${band(80, 104, 50, 40, 9, id)}
+      <path d="M70 66 66 58M90 66 94 58M80 66v-9" stroke="${shade(JC, -20)}" stroke-width="3" stroke-linecap="round"/><ellipse cx="80" cy="66" rx="12" ry="4" fill="url(#${id}band)"/>
+      ${gem(80, 44, 1.45, id)}${sparkle(112, 30, 7)}${sparkle(48, 40, 4)}`],
+    earrings: [170, 160, (p, id) => `<defs>${gemDefs(id)}</defs>${[52, 118].map((x, i) => `<g transform="rotate(${i ? 6 : -6} ${x} 30)">
+      <circle cx="${x}" cy="30" r="11" fill="url(#${id}band)" stroke="${shade(JC, -35)}" stroke-width=".6"/>${gem(x, 30, .6, id)}
+      <path d="M${x} 41v14" stroke="${shade(JC, -10)}" stroke-width="3"/><circle cx="${x}" cy="58" r="4" fill="none" stroke="url(#${id}band)" stroke-width="2.4"/>
+      <path d="M${x} 64c16 22 17 46 0 58c-17-12-16-36 0-58Z" fill="url(#${id}gem)" stroke="url(#${id}band)" stroke-width="3.2"/>
+      <path d="M${x} 70v48M${x - 9} 100h18M${x - 6} 86l6 6 6-6" stroke="#9CB5C9" stroke-width=".7" fill="none"/><path d="M${x - 5} 78c-3 6-4 12-3 18" stroke="#fff" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>`).join('')}
+      ${sparkle(140, 92, 6)}${sparkle(30, 110, 4)}`],
+    chain: [170, 170, (p, id) => { let links = ''; const N = 34;
+      for (let i = 0; i <= N; i++) { const t = i / N, x = 22 + 126 * t, y = 18 + 520 * t * (1 - t), dx = 126, dy = 520 * (1 - 2 * t), a = Math.atan2(dy, dx) * 180 / Math.PI + (i % 2 ? 90 : 0);
+        links += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${i % 2 ? 2.6 : 4.6}" ry="${i % 2 ? 4.6 : 2.8}" transform="rotate(${(a - (i % 2 ? 90 : 0)).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})" fill="none" stroke="url(#${id}band)" stroke-width="2.3"/>`; }
+      return `<defs>${gemDefs(id)}</defs>${links}<circle cx="22" cy="18" r="4.5" fill="none" stroke="url(#${id}band)" stroke-width="2.6"/><path d="M148 18l6 -5" stroke="url(#${id}band)" stroke-width="3" stroke-linecap="round"/>${sparkle(85, 140, 6)}${sparkle(130, 70, 4)}`; }],
+    bracelet: [170, 150, (p, id) => { let beads = ''; for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2, x = 85 + 62 * Math.cos(a), y = 66 + 36 * Math.sin(a); beads += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 4 ? 2.6 : 5.2}" fill="url(#${id}band)" stroke="${shade(JC, -35)}" stroke-width=".5"/>`; }
+      return `<defs>${gemDefs(id)}</defs><ellipse cx="85" cy="66" rx="62" ry="36" fill="none" stroke="url(#${id}band)" stroke-width="2.4"/>${beads}
+      <path d="M70 102v8M85 102v10M100 101v8" stroke="${shade(JC, -10)}" stroke-width="1.6"/><path d="M70 122c-9-6-9-14-3-14 2 0 3 2 3 3 0-1 1-3 3-3 6 0 6 8-3 14Z" fill="#E48C9B" stroke="url(#${id}band)" stroke-width="1.6"/>
+      <circle cx="85" cy="121" r="8" fill="url(#${id}band)" stroke="${shade(JC, -35)}" stroke-width=".6"/>${gem(85, 121, .45, id)}<path d="M100 110l6 10-6 10-6-10Z" fill="#7DB7E8" stroke="url(#${id}band)" stroke-width="1.4"/>${sparkle(140, 28, 5)}`; }],
+    rings2: [180, 150, (p, id) => `<defs>${gemDefs(id)}</defs>${band(70, 82, 44, 36, 10, id, -14)}${band(114, 76, 40, 33, 8, id, 12)}
+      ${[0, 1, 2, 3, 4].map((k) => `<circle cx="${100 + k * 7}" cy="${46 + k * 1.2}" r="1.8" fill="url(#${id}gem)" stroke="#9CB5C9" stroke-width=".4"/>`).join('')}${sparkle(152, 34, 6)}${sparkle(28, 46, 4)}`],
+    bar: [150, 200, (p, id) => { const w = p._v || (p.storages || [''])[0], gold = /золот/i.test(p.name), C = p.color_hex || '#D8B04C', ink = shade(C, -42);
+      return `<defs><linearGradient id="${id}bar" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(C, 45)}"/><stop offset=".35" stop-color="${C}"/><stop offset=".65" stop-color="${shade(C, -14)}"/><stop offset="1" stop-color="${shade(C, 25)}"/></linearGradient></defs>
+      <rect x="6" y="4" width="138" height="192" rx="10" fill="#FBFBF8" stroke="rgba(0,0,0,.12)"/><rect x="6" y="4" width="138" height="30" rx="10" fill="#1EA672"/><rect x="6" y="24" width="138" height="10" fill="#1EA672"/>
+      <text x="75" y="24" text-anchor="middle" font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="9.5" font-weight="700" fill="#fff" letter-spacing=".6">НБКР · КЫРГЫЗСТАН</text>
+      <rect x="${gold ? 35 : 28}" y="${gold ? 48 : 46}" width="${gold ? 80 : 94}" height="${gold ? 108 : 112}" rx="7" fill="rgba(0,0,0,.06)"/>
+      <rect x="${gold ? 39 : 32}" y="${gold ? 52 : 50}" width="${gold ? 72 : 86}" height="${gold ? 100 : 104}" rx="5" fill="url(#${id}bar)" stroke="${shade(C, -30)}" stroke-width=".8"/>
+      <rect x="${gold ? 44 : 37}" y="${gold ? 57 : 55}" width="${gold ? 62 : 76}" height="${gold ? 90 : 94}" rx="3" fill="none" stroke="${shade(C, -22)}" stroke-width=".8" opacity=".7"/>
+      <circle cx="75" cy="76" r="9" fill="none" stroke="${ink}" stroke-width="1.2" opacity=".8"/><path d="M70 76h10M75 71v10" stroke="${ink}" stroke-width="1" opacity=".8"/>
+      <text x="75" y="106" text-anchor="middle" font-family="Georgia,serif" font-size="${String(w).length > 4 ? 15 : 19}" font-weight="700" fill="${ink}">${w}</text>
+      <text x="75" y="124" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" fill="${ink}" letter-spacing="1">${gold ? 'GOLD' : 'SILVER'}</text>
+      <text x="75" y="139" text-anchor="middle" font-family="Georgia,serif" font-size="10" fill="${ink}">${gold ? '999,9' : '999'}</text>
+      <path d="M${gold ? 43 : 36} 60l14 0" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".6"/>
+      ${[170, 178, 186].map((y, i) => `<rect x="20" y="${y - 4}" width="${[110, 84, 96][i]}" height="3" rx="1.5" fill="#D4D8DC"/>`).join('')}`; }],
+  });
   const shapeOf = (p) => ({ laptops: 'laptop', tablets: 'tablet', tv: 'tv', watches: 'watch' })[p.category]
     || (p.category === 'audio' ? (/airpods|buds/i.test(p.name) ? 'earbuds' : 'headphones') : null)
     || (p.category === 'appliances' ? (/холод/i.test(p.name) ? 'fridge' : /стирал/i.test(p.name) ? 'washer' : 'vacuum') : null)
-    || (p.category === 'gaming' ? (/switch/i.test(p.name) ? 'switch' : 'ps5') : null);
+    || (p.category === 'gaming' ? (/switch/i.test(p.name) ? 'switch' : 'ps5') : null)
+    || (p.category === 'gold' ? 'bar' : null)
+    || (p.category === 'jewelry' ? (/серьг/i.test(p.name) ? 'earrings' : /цеп/i.test(p.name) ? 'chain' : /браслет/i.test(p.name) ? 'bracelet' : /обручал/i.test(p.name) ? 'rings2' : 'ring') : null)
+    || 'tablet';
   /* mode: 'back' | 'duo'; maxW — максимальная ширина рисунка */
   function render(p, height = 110, mode = 'back', maxW) {
     const id = 'a' + (++uid), shape = p.category && p.category !== 'phones' ? shapeOf(p) : null;
     if (shape) {
+      JC = p.color_hex || '#D9AE55';
       const [w, h, draw] = SHAPES[shape], k = Math.min(height / h, (maxW || height * 1.3) / w);
       return `<svg width="${Math.round(w * k)}" height="${Math.round(h * k)}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${p.name}">${defs(id, p.color_hex || '#27272A')}${draw(p, id)}</svg>`;
     }
@@ -194,6 +244,8 @@ const I = (() => {
     moon: '<path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>',
     auto: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17Z" fill="currentColor"/>',
+    gem: '<path d="M6.5 4h11l3.5 5-9 11L3 9Z"/><path d="M3 9h18M9 4l3 16 3-16"/>',
+    goldbar: '<path d="M3.5 18.5 6.5 9h11l3 9.5Z"/><path d="M9 9l1-3.5h4L15 9M9.5 14h5"/>',
     truck: '<path d="M3 6.5h11v9H3zM14 9.5h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
   };
   return (name, size = 22, sw = 1.7) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
