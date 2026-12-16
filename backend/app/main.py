@@ -25,7 +25,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)
 DEV_MODE = os.getenv("BEREKE_DEV", "1") == "1"  # dev: OTP codes are returned in API response
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
-ADMIN_PHONE = "+996555000000"
 DEMO_PHONE, DEMO_PASSWORD = "+996777123456", "Bereke2026"  # демо-клиент для презентации
 OWNER_PHONE, OWNER_PASSWORD = "+996700000000", "Owner2026"  # владелец: панель owner.html, вход по паролю + SMS-код
 DEMO_HISTORY = os.getenv("BEREKE_DEMO_HISTORY", "1") == "1"  # загрузить демо-историю бизнеса в пустую базу
@@ -95,8 +94,9 @@ def current_user(authorization: str = Header(default=""), db: DB = Depends(get_d
 
 
 def admin_user(user: User = Depends(current_user)) -> User:
-    if user.role not in ("admin", "owner"):
-        raise HTTPException(403, "Только для сотрудников Bereke")
+    """Операции Bereke (модерация заявок, напоминания, лимиты) — в панели владельца."""
+    if user.role != "owner":
+        raise HTTPException(403, "Только для владельца Bereke")
     return user
 
 
@@ -434,7 +434,7 @@ CATEGORY_IDS = {c for c, _ in CATEGORIES}
 def on_sale(db: DB):
     """Товар на витрине, только если продавец активен (или товар без продавца — собственный)."""
     inactive = select(Seller.id).where(Seller.status != "active")
-    return Product.seller_id.is_(None) | Product.seller_id.not_in(inactive)
+    return (Product.deleted == False) & (Product.seller_id.is_(None) | Product.seller_id.not_in(inactive))  # noqa: E712
 
 
 @app.get("/api/categories")
@@ -463,7 +463,7 @@ class CalcIn(BaseModel):
 @app.post("/api/calc")
 def calc(body: CalcIn, db: DB = Depends(get_db)):
     p = db.get(Product, body.product_id)
-    if not p or not p.active or body.storage not in p.storages:
+    if not p or not p.active or p.deleted or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
     try:
         return services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
@@ -485,7 +485,7 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
     if not user.name or not user.pin:
         raise HTTPException(400, "Укажите ФИО и ПИН как в паспорте")
     p = db.get(Product, body.product_id)
-    if not p or not p.active or body.storage not in p.storages:
+    if not p or not p.active or p.deleted or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
     try:
         c = services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
@@ -1053,8 +1053,6 @@ def seed(db: DB):
                            option_prices=prices[0] if prices else [],
                            popular=po, color_name=cols[0][0], color_hex=cols[0][1],
                            colors=[{"name": c, "hex": h} for c, h in cols]))
-    if not db.scalars(select(User).where(User.phone == ADMIN_PHONE)).first():
-        db.add(User(phone=ADMIN_PHONE, name="Администратор Bereke", role="admin"))
     if not find_user(db, DEMO_PHONE):
         db.add(User(phone=DEMO_PHONE, name="Токтогулов Азамат", password_hash=services.hash_password(DEMO_PASSWORD)))
     if not find_user(db, OWNER_PHONE):
@@ -1083,7 +1081,9 @@ def owner_page():
 
 
 from .owner import router as owner_router  # noqa: E402  (импорт после зависимостей, на которые ссылается роутер)
+from .seller import router as seller_router  # noqa: E402
 app.include_router(owner_router)
+app.include_router(seller_router)
 
 
 # Web client is served from the root; relative asset paths also let /web run on any static host (demo mode).

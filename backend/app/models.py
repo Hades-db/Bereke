@@ -29,6 +29,7 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # заблокирован владельцем: вход запрещён
     demo: Mapped[bool] = mapped_column(Boolean, default=False)  # запись из демо-истории (web/demo-history.json)
+    seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True)  # для role=seller: кабинет магазина
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -94,6 +95,7 @@ class Product(Base):
     colors: Mapped[list] = mapped_column(JSON, default=list)  # [{"name": .., "hex": ..}]
     popular: Mapped[int] = mapped_column(Integer, default=5)
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)  # удалён продавцом: скрыт везде, остаётся в истории продаж
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

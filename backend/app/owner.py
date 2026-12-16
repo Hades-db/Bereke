@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session as DB
 from . import payments as P
 from . import services
 from .db import get_db
-from .main import current_user, fmt_phone, kyc_done, CATEGORIES
+from .main import current_user, fmt_phone, norm_phone, kyc_done, CATEGORIES
 from .models import utcnow, User, Session, Seller, Payout, Product, Application, Installment, Payment, Transaction
 
 router = APIRouter(prefix="/api/owner")
@@ -56,9 +56,9 @@ def dataset(_: User = Depends(owner_user), db: DB = Depends(get_db)):
         "users": [{"id": u.id, "name": u.name, "phone": fmt_phone(u.phone), "pin": u.pin or "", "created_at": iso(u.created_at),
                    "kyc": kyc_done(u), "blocked": u.blocked, "credit_limit": u.credit_limit, "card": u.card, "demo": u.demo}
                   for u in users if u.role == "client"],
-        "staff": [{"id": u.id, "name": u.name, "phone": fmt_phone(u.phone), "role": u.role, "created_at": iso(u.created_at)}
+        "staff": [{"id": u.id, "name": u.name, "phone": fmt_phone(u.phone), "role": u.role, "seller_id": u.seller_id, "created_at": iso(u.created_at)}
                   for u in users if u.role != "client"],
-        "products": [{"id": p.id, "seller_id": p.seller_id, "category": p.category, "brand": p.brand, "name": p.name, "active": p.active}
+        "products": [{"id": p.id, "seller_id": p.seller_id, "category": p.category, "brand": p.brand, "name": p.name, "active": p.active, "deleted": p.deleted}
                      for p in products.values()],
         "apps": [{"id": a.id, "number": a.number, "user_id": a.user_id, "product_id": a.product_id, "seller_id": a.seller_id,
                   "category": products[a.product_id].category, "device": a.device, "price": a.price, "down": a.down_amount,
@@ -115,6 +115,8 @@ def create_seller(body: SellerIn, _: User = Depends(owner_user), db: DB = Depend
         raise HTTPException(422, "Укажите название магазина")
     s = Seller(**{k: v for k, v in body.model_dump().items() if v is not None})
     db.add(s)
+    db.flush()
+    ensure_seller_user(db, s)
     db.commit()
     return seller_out(s)
 
@@ -127,8 +129,25 @@ def update_seller(sid: int, body: SellerIn, _: User = Depends(owner_user), db: D
     for k, v in body.model_dump().items():
         if v is not None:
             setattr(s, k, v)
+    ensure_seller_user(db, s)
     db.commit()
     return seller_out(s)
+
+
+def ensure_seller_user(db: DB, s: Seller):
+    """Доступ в кабинет продавца: вход по SMS-коду на телефон магазина."""
+    if not s.phone:
+        return
+    s.phone = norm_phone(s.phone)
+    acc = db.scalars(select(User).where(User.seller_id == s.id)).first()
+    other = db.scalars(select(User).where(User.phone == s.phone)).first()
+    if other and other is not acc:
+        raise HTTPException(409, "Этот телефон уже используется другим аккаунтом Bereke")
+    if acc:
+        acc.phone = s.phone
+        acc.name = s.contact or s.name
+    else:
+        db.add(User(phone=s.phone, name=s.contact or s.name, role="seller", seller_id=s.id, credit_limit=0, card=""))
 
 
 def seller_balance(db: DB, s: Seller) -> int:

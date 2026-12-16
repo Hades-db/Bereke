@@ -67,6 +67,8 @@ def main():
         inn = ("0" if legal.startswith("ОсОО") else "2") + "".join(str(rnd.randint(0, 9)) for _ in range(13))
         acc = "12" + "".join(str(rnd.randint(0, 9)) for _ in range(14))
         sellers.append([name, legal, inn, addr, phone(set()), contact, rnd.choice(BANKS), acc, pct, status, -ago, prods])
+    for i, s in enumerate(sellers):  # фиксированные номера для входа в кабинет продавца: +996 555 100 101, 102, …
+        s[4] = f"+996555100{101 + i}"
     seller_of = {pi: si for si, s in enumerate(sellers) for pi in s[11]}
 
     # popularity-weighted products, jewelry/gold a bit rarer
@@ -106,6 +108,12 @@ def main():
         if status != "rejected" and u[4] < c["total"]:
             u[4] = (c["total"] // 10000 + 2) * 10000
         pts, dec, note = services.score(income, c["monthly"], c["total"], u[4])
+        if dec != status and status == "review":  # нагрузка в норме, но есть другой повод для ручной проверки
+            pts, note = min(pts, 55), "Стаж на текущей работе меньше 6 месяцев — ручная проверка"
+        elif dec != status and status == "rejected":
+            pts, note = min(pts, 20), "Просрочки в кредитной истории (Ишеним) — отказ"
+        elif dec != status and status in ("approved", "signed"):
+            note = f"Нагрузка {c['monthly'] / income:.0%} от дохода"
         kind, param, auto = 0, 0, 1
         if status == "signed":
             r = rnd.random()

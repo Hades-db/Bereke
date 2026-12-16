@@ -3,121 +3,177 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bereke — CRM</title>
+<title>Bereke Бизнес — кабинет продавца</title>
 <meta name="theme-color" content="#146C43">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <script>(function(){try{var m=localStorage.getItem("bereke_theme")||"auto",d=m==="dark"||(m==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}})()</script>
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="admin">
+<body class="admin owner seller">
 <div id="root"></div>
+<div id="tip" class="viz-tip" hidden></div>
 <script src="art.js"></script>
 <script src="mock.js"></script>
 <script src="api.js"></script>
 <script>
-const A = { stats: null, apps: [], products: [], clients: [], cats: [], sellers: [], upcoming: [], runDate: '', runRes: null, catFilter: '', filter: '', otp: false, dev: '', err: '' };
+/* Кабинет продавца: дашборд магазина и каталог товаров. Комиссия и выплаты Bereke здесь не показываются. */
+API.token = localStorage.getItem('bereke_seller_token') || '';
+const setTok = (t) => { API.token = t; t ? localStorage.setItem('bereke_seller_token', t) : localStorage.removeItem('bereke_seller_token'); };
+const S = { me: null, products: [], sales: [], cats: [], period: localStorage.getItem('bereke_seller_period') || '30', err: '', otp: false, dev: '', phone: '+996 555 100 101', cat: '', q: '', add: false, toast: '' };
 const $ = (id) => document.getElementById(id);
-const run = async (fn) => { try { A.err = ''; await fn(); } catch (e) { A.err = e.message; } view(); };
-const badge = (s, ru) => `<span class="badge ${s === 'approved' || s === 'signed' ? 'badge-green' : s === 'rejected' ? 'badge-red' : 'badge-amber'}">${esc(ru)}</span>`;
+const PERIODS = [['7', '7 дней'], ['30', '30 дней'], ['90', '90 дней'], ['365', '12 месяцев']];
+const MON = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'], MONF = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const sum = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' '), som = (n) => sum(n) + ' сом';
+const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' млн' : n >= 1e3 ? Math.round(n / 1e3) + ' тыс' : String(Math.round(n)));
+const pct = (x) => (Math.round(x * 10) / 10).toString().replace('.', ',') + '%';
+const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const n1 = n % 10; return n > 10 && n < 20 ? c : n1 > 1 && n1 < 5 ? b : n1 === 1 ? a : c; };
+const STATUS = { pending: 'Магазин на проверке у Bereke — товары появятся у покупателей после активации.', blocked: 'Магазин приостановлен Bereke — товары не видны покупателям. Свяжитесь с менеджером: +996 312 000 000.' };
 
 async function load() {
   if (!API.token) return view();
   try {
-    [A.stats, A.apps, A.products, A.clients, A.cats, A.upcoming, A.sellers] = await Promise.all([
-      API.get('/admin/stats'), API.get('/admin/applications' + (A.filter ? '?status=' + A.filter : '')),
-      API.get('/admin/products'), API.get('/admin/clients'), API.get('/categories'), API.get('/admin/upcoming?days=14'), API.get('/admin/sellers')]);
-  } catch (e) { if (/авториз|сотрудник/i.test(e.message)) { API.setToken(''); A.err = e.message; } else A.err = e.message; }
+    [S.me, S.products, S.sales, S.cats] = await Promise.all([API.get('/seller/me'), API.get('/seller/products'), API.get('/seller/sales'), API.get('/categories')]);
+    S.sales.forEach((x) => (x.at = new Date(x.signed_at))); S.err = '';
+  } catch (e) { if (/авториз|продавц|заблок/i.test(e.message)) setTok(''); S.err = e.message; }
   view();
 }
-const LOGO = Brand.mark(28, '#3DDC97');
-const scoreColor = (v) => v >= 60 ? 'background:var(--brand-50);color:var(--brand)' : v >= 30 ? 'background:var(--accent-50);color:var(--amber-ink)' : 'background:var(--danger-50);color:var(--danger)';
+const act = async (fn, msg) => { try { await fn(); await load(); if (msg) toast(msg); } catch (e) { toast(e.message, true); } };
+function toast(msg, bad) { let t = $('otoast'); if (!t) { t = document.createElement('div'); t.id = 'otoast'; document.body.appendChild(t); } t.className = 'otoast' + (bad ? ' bad' : ''); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3000); }
+
+function range(days) { const now = new Date(), from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1), pf = new Date(from); pf.setDate(pf.getDate() - days); return { from, to: new Date(now.getTime() + 1), prev: { from: pf, to: from } }; }
+const inR = (d, r) => d >= r.from && d < r.to;
+function stats(r) { const xs = S.sales.filter((x) => inR(x.at, r)), gmv = xs.reduce((a, x) => a + x.price, 0); return { n: xs.length, gmv, avg: xs.length ? gmv / xs.length : 0, xs }; }
+function delta(cur, prev) {
+  if (!prev) return cur ? '<span class="o-delta">новое</span>' : '';
+  const d = (cur - prev) / prev * 100; if (Math.abs(d) < 0.5) return '<span class="o-delta">≈ как раньше</span>';
+  return `<span class="o-delta ${d > 0 ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'} ${d > 400 ? 'в ' + (Math.round(cur / prev * 10) / 10).toString().replace('.', ',') + ' раза' : pct(Math.abs(d))}</span>`;
+}
+const kpi = (k, v, sub, d) => `<div class="stat-card"><div class="k">${k}</div><div class="stat-val num">${v}</div><div class="d">${d || ''}${sub ? `<span>${sub}</span>` : ''}</div></div>`;
+const catName = (id) => (S.cats.find((c) => c.id === id) || {}).name || id;
+
 function view() {
-  if (!API.token) return $('root').innerHTML = loginView();
-  const s = A.stats; if (!s) return;
-  const n = (k) => s.applications[k] || 0, total = Object.values(s.applications).reduce((x, y) => x + y, 0);
-  const approvalRate = total ? Math.round((n('approved') + n('signed')) / total * 100) : 0;
+  if (!API.token) return ($('root').innerHTML = loginView());
+  if (!S.me) return ($('root').innerHTML = `<div class="o-loading">${S.err ? `<div class="err">${esc(S.err)}</div>` : 'Загружаем…'}</div>`);
+  const days = +S.period, r = range(days), cur = stats(r), prev = stats(r.prev), lbl = 'за ' + PERIODS.find((x) => x[0] === S.period)[1];
+  const shown = S.products.filter((p) => p.active).length, hidden = S.products.length - shown;
+  const top = S.products.map((p) => { const xs = cur.xs.filter((x) => x.product_id === p.id); return { p, n: xs.length, gmv: xs.reduce((a, x) => a + x.price, 0) }; }).filter((x) => x.n).sort((a, b) => b.gmv - a.gmv).slice(0, 5);
+  const list = S.products.filter((p) => (!S.cat || p.category === S.cat) && (!S.q || (p.brand + ' ' + p.name).toLowerCase().includes(S.q.toLowerCase())));
   $('root').innerHTML = `<div class="admin-shell">
-  <aside class="side"><div class="logo">${LOGO}Bereke</div>
-    <a href="#apps" class="on">${I('doc', 18)}Заявки ${n('review') ? `<span class="badge badge-amber" style="margin-left:auto;height:20px">${n('review')}</span>` : ''}</a>
-    <a href="#catalog">${I('grid', 18)}Каталог техники</a><a href="#reminders">${I('bell', 18)}Напоминания</a><a href="#clients">${I('user', 18)}Клиенты и лимиты</a>
-    <a href="index.html">${I('grid', 18)}Клиентское приложение</a><a href="owner.html">${I('chart', 18)}Панель владельца</a>
+  <aside class="side"><div class="logo">${Brand.mark(28, '#3DDC97')}Bereke <span class="o-role">Бизнес</span></div>
+    <a href="#dash" class="on">${I('chart', 18)}Дашборд</a><a href="#catalog">${I('grid', 18)}Каталог товаров <span class="badge badge-gray o-cnt">${S.products.length}</span></a>
+    <div class="o-sep"></div>
     <a href="#" onclick="Theme.toggle();return false">${I(Theme.isDark() ? 'sun' : 'moon', 18)}${Theme.isDark() ? 'Светлая тема' : 'Тёмная тема'}</a>
-    <div class="who">Администратор<br><a href="#" style="padding:6px 0 0;color:#8FA197" onclick="API.setToken('');A.stats=null;view();return false">Выйти</a></div></aside>
-  <main class="admin-wrap">
-  <div class="admin-top"><h1>Обзор портфеля</h1><button class="btn btn-outline btn-sm" onclick="load()">${I('refresh', 16, 2)}Обновить</button></div>
-  ${A.err ? `<div class="err">${esc(A.err)}</div>` : ''}
-  <div class="stat-grid">
-    <div class="stat-card"><div class="k">Выдано рассрочек</div><div class="stat-val num">${fmt(s.issued_total)}</div><div class="d">${n('signed')} ${n('signed') === 1 ? 'договор' : 'договоров'}</div></div>
-    <div class="stat-card"><div class="k">Портфель к получению</div><div class="stat-val num">${fmt(s.outstanding)}</div><div class="d">Просрочено ${fmt(s.overdue_amount)}</div></div>
-    <div class="stat-card"><div class="k">Просрочка (NPL)</div><div class="stat-val num" style="color:${s.npl_pct > 5 ? 'var(--danger)' : 'var(--brand)'}">${s.npl_pct}%</div><div class="d">Цель — до 5%</div></div>
-    <div class="stat-card"><div class="k">Одобрение</div><div class="stat-val num">${approvalRate}%</div><div class="d">${total} заявок · ${n('review')} ждут проверки</div></div>
-  </div>
-  <div class="card" id="apps"><div class="card-head"><h3>Заявки</h3>
-    <select class="select-mini" onchange="A.filter=this.value;load()">${[['', 'Все статусы'], ['review', 'На проверке'], ['approved', 'Одобрено'], ['signed', 'Подписано'], ['rejected', 'Отказ']].map(([v, l]) => `<option value="${v}" ${A.filter === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-    <div class="table-wrap"><table><tr><th>Заявка</th><th>Клиент</th><th>Устройство</th><th>Сумма</th><th>Скоринг</th><th>KYC</th><th>Статус</th><th></th></tr>
-    ${A.apps.map((a) => `<tr><td class="num">${esc(a.number)}<div class="sub">${new Date(a.created_at).toLocaleDateString('ru-RU')}</div></td><td><b>${esc(a.client)}</b><div class="sub">${esc(a.phone)}${a.pin ? ` · ПИН ${esc(a.pin)}` : ''}</div></td>
-      <td>${esc(a.device)}${a.color ? `, ${esc(a.color)}` : ''}<div class="sub">${a.months} мес · ${esc(a.employer)}, доход ${fmt(a.income)}</div></td>
-      <td class="num"><b>${fmt(a.total)}</b><div class="sub">${fmt(a.monthly)}/мес</div></td><td><span class="score" style="${scoreColor(a.score)}">${a.score}</span><div class="sub">${esc(a.score_note)}</div></td>
-      <td>${a.kyc === 'Проверен' ? `<span class="badge badge-green">${I('check', 12, 3)}Проверен</span>` : `<span class="badge badge-gray">Нет</span>`}</td>
-      <td>${badge(a.status, a.status_ru)}</td>
-      <td style="white-space:nowrap">${a.status === 'review' ? `<button class="btn btn-primary btn-sm" onclick="decide(${a.id},'approve')">Одобрить</button> <button class="btn btn-outline btn-sm" onclick="decide(${a.id},'reject')">Отклонить</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="muted" style="padding:28px 10px;text-align:center">Заявок пока нет — оформите рассрочку в клиентском приложении</td></tr>'}</table></div></div>
-  <div class="card" id="catalog"><div class="card-head"><h3>Каталог · ${A.products.filter((p) => p.active).length} на витрине · ${A.cats.length} категорий</h3>
-    <select class="select-mini" onchange="A.catFilter=this.value;view()"><option value="">Все категории</option>${A.cats.map((c) => `<option value="${c.id}" ${A.catFilter === c.id ? 'selected' : ''}>${esc(c.name)} (${A.products.filter((p) => p.category === c.id).length})</option>`).join('')}</select></div>
-    <div class="table-wrap"><table><tr><th></th><th>Модель</th><th>Продавец</th><th>Категория</th><th>Цена</th><th>Цвета</th><th>Варианты</th><th>Витрина</th></tr>
-    ${A.products.filter((p) => !A.catFilter || p.category === A.catFilter).map((p) => `<tr style="${p.active ? '' : 'opacity:.5'}"><td style="width:56px;text-align:center">${Art.render(p, 40, 'back', 52)}</td><td><b>${esc(p.brand)} ${esc(p.name)}</b></td><td>${p.seller ? esc(p.seller) : '<span class="muted">Bereke</span>'}${(A.sellers.find((x) => x.id === p.seller_id) || {}).status && A.sellers.find((x) => x.id === p.seller_id).status !== 'active' ? '<div class="sub">не на витрине: продавец не активен</div>' : ''}</td>
-      <td><span class="badge badge-gray">${esc((A.cats.find((c) => c.id === p.category) || {}).name || p.category)}</span></td><td class="num">${fmt(p.price)}</td>
-      <td>${(p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }]).map((c) => `<span title="${esc(c.name)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:4px;vertical-align:-2px;background:${esc(c.hex)};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></span>`).join('')}<div class="sub">${esc((p.colors && p.colors.length ? p.colors : [{ name: p.color_name }]).map((c) => c.name).join(', '))}</div></td><td>${esc(p.storages.join(' / '))}<div class="sub">${esc(p.option_label || 'Память')}${p.option_prices && p.option_prices.length ? ` · ${p.option_prices.map(fmt).join(' / ')}` : p.option_step ? ` · +${fmt(p.option_step)} за шаг` : ''}</div></td>
-      <td><button class="btn btn-outline btn-sm" onclick="toggleProduct(${p.id})">${p.active ? 'Скрыть' : 'Показать'}</button></td></tr>`).join('')}</table></div>
-    <div class="row-form"><select class="input" id="np_seller"><option value="">Без продавца (Bereke)</option>${A.sellers.filter((x) => x.status === 'active').map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><select class="input" id="np_cat">${A.cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><input class="input" id="np_brand" placeholder="Бренд"><input class="input" id="np_name" placeholder="Модель"><input class="input" id="np_price" type="number" placeholder="Цена, сом">
-      <input class="input" id="np_color" placeholder="Цвет"><input class="input" id="np_hex" type="color" value="#27272A" style="padding:4px"><input class="input" id="np_st" placeholder="Варианты: 55&quot;, 65&quot;"><input class="input" id="np_lbl" placeholder="Название: Диагональ">
-      <button class="btn btn-primary btn-sm" style="height:40px" onclick="addProduct()">Добавить</button></div></div>
-  <div class="card" id="reminders"><div class="card-head"><h3>Напоминания о платежах</h3>
-    <div style="display:flex;gap:8px;align-items:center"><span class="muted" style="font-size:13px">Отправлено уведомлений: <b>${s.notifications || 0}</b> · SMS: <b>${s.sms_sent || 0}</b></span></div></div>
-    <p class="muted" style="font-size:13px;margin-bottom:12px">Ежедневная задача: напоминания за 3 и 1 день, в день платежа — автосписание с карты, при просрочке — уведомления на 1, 3 и 7 день. В продакшене запускается планировщиком в 10:00; здесь можно прогнать её на любую дату.</p>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><input class="input" type="date" id="runDate" value="${A.runDate || new Date().toISOString().slice(0, 10)}" style="width:170px;height:38px;font-size:14px">
-      <button class="btn btn-primary btn-sm" onclick="runReminders()">${I('send', 16, 2)}Запустить рассылку</button>
-      ${A.runRes ? `<span class="badge badge-green">${A.runRes.date}: напоминаний ${A.runRes.created.reminder}, автосписаний ${A.runRes.created.autopay}, «день платежа» ${A.runRes.created.due}, просрочек ${A.runRes.created.overdue}</span>` : ''}</div>
-    <div class="table-wrap"><table><tr><th>Дата платежа</th><th>Клиент</th><th>Договор</th><th>Сумма</th><th>Способ</th><th>Статус</th></tr>
-    ${A.upcoming.map((u) => `<tr><td class="num"><b>${new Date(u.due_date + 'T00:00').toLocaleDateString('ru-RU')}</b><div class="sub">${u.days < 0 ? 'просрочка ' + -u.days + ' дн.' : u.days === 0 ? 'сегодня' : 'через ' + u.days + ' дн.'}</div></td>
-      <td><b>${esc(u.client)}</b><div class="sub">${esc(u.phone)}</div></td><td class="num">${esc(u.number)}</td><td class="num"><b>${fmt(u.amount)}</b></td>
-      <td>${u.auto_pay ? '<span class="badge badge-green">Автосписание</span>' : '<span class="badge badge-gray">Вручную</span>'}</td>
-      <td>${u.days < 0 ? '<span class="badge badge-red">Просрочен</span>' : u.days <= 3 ? '<span class="badge badge-amber">Напомнили</span>' : '<span class="badge badge-gray">Ожидается</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:24px 10px;text-align:center">В ближайшие 14 дней платежей нет. Чтобы увидеть напоминания, выберите дату за 1–3 дня до платежа клиента и запустите рассылку</td></tr>'}</table></div></div>
-  <div class="card" id="clients"><div class="card-head"><h3>Клиенты и лимиты</h3></div>
-    <div class="table-wrap"><table><tr><th>Клиент</th><th>Телефон</th><th>Лимит, сом</th><th></th></tr>
-    ${A.clients.map((c) => `<tr><td><b>${esc(c.name || '—')}</b></td><td>${esc(c.phone)}</td><td><input class="input" id="lim_${c.id}" type="number" value="${c.credit_limit}" style="width:150px;height:38px;font-size:14px"></td>
-      <td><button class="btn btn-outline btn-sm" onclick="setLimit(${c.id})">Сохранить</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted" style="padding:28px 10px;text-align:center">Клиентов пока нет</td></tr>'}</table></div></div>
+    <div class="who">${esc(S.me.name)}<br><span style="color:#8FA197">${esc(S.me.contact)}</span><br><a href="#" style="padding:6px 0 0;color:#8FA197" onclick="logout();return false">Выйти</a></div></aside>
+  <main class="admin-wrap o-wrap">
+    <div class="admin-top o-top" id="dash"><div><h1>${esc(S.me.name)}</h1><div class="o-sub">${esc(S.me.legal_name)} · ${esc(S.me.address)}</div></div>
+      <div class="o-tools"><div class="seg" role="group" aria-label="Период">${PERIODS.map(([v, l]) => `<button class="${S.period === v ? 'on' : ''}" onclick="S.period='${v}';localStorage.setItem('bereke_seller_period','${v}');view()">${l}</button>`).join('')}</div>
+        <button class="btn btn-outline btn-sm" onclick="load()">${I('refresh', 16, 2)}Обновить</button></div></div>
+    ${STATUS[S.me.status] ? `<div class="s-banner ${S.me.status}">${I('info', 18)}<span>${STATUS[S.me.status]}</span></div>` : ''}
+    <div class="stat-grid">
+      ${kpi('Продажи', `${sum(cur.n)} шт.`, lbl, delta(cur.n, prev.n))}
+      ${kpi('Оборот', som(cur.gmv), 'по цене товаров', delta(cur.gmv, prev.gmv))}
+      ${kpi('Средний чек', som(cur.avg), lbl, delta(cur.avg, prev.avg))}
+      ${kpi('Товары на витрине', `${shown} из ${S.products.length}`, hidden ? `скрыто ${hidden}` : 'все показаны покупателям')}
+    </div>
+    <div class="card"><div class="card-head"><h3>Оборот по месяцам</h3><span class="muted o-small">последние 12 месяцев</span></div>${chart()}</div>
+    <div class="o-grid2">
+      <div class="card"><div class="card-head"><h3>Самые продаваемые</h3><span class="muted o-small">${lbl}</span></div>
+        <div class="table-wrap"><table><tr><th>Товар</th><th class="r">Продаж</th><th class="r">Оборот</th></tr>
+        ${top.map((x) => `<tr><td><b>${esc(x.p.brand)} ${esc(x.p.name)}</b><div class="sub">${esc(catName(x.p.category))}</div></td><td class="r num">${x.n}</td><td class="r num">${som(x.gmv)}</td></tr>`).join('') || '<tr><td colspan="3" class="o-empty">Продаж за период нет</td></tr>'}</table></div></div>
+      <div class="card"><div class="card-head"><h3>Последние продажи</h3><span class="muted o-small">рассрочка оформлена</span></div>
+        ${S.sales.slice(0, 7).map((x) => `<div class="feed"><div class="feed-ic">${I('bag', 16, 2)}</div><div class="feed-b"><b>${esc(x.device)}${x.color ? ', ' + esc(x.color) : ''}</b><div class="sub">${esc(x.buyer)} · ${x.months} мес · ${esc(x.number)} · ${x.at.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</div></div><div class="feed-v num">${som(x.price)}</div></div>`).join('') || '<div class="o-empty">Продаж пока нет</div>'}</div>
+    </div>
+    <div class="card" id="catalog"><div class="card-head o-wrapc"><h3>Каталог товаров</h3>
+      <div class="o-tools"><select class="select-mini" onchange="S.cat=this.value;view()"><option value="">Все категории</option>${S.cats.map((c) => `<option value="${c.id}" ${S.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+        <div class="o-search">${I('search', 16)}<input id="q" placeholder="Поиск по названию" value="${esc(S.q)}" oninput="S.q=this.value;keep('q')"></div>
+        <button class="btn btn-primary btn-sm" onclick="S.add=!S.add;view()">${I(S.add ? 'x' : 'plus', 16, 2)}${S.add ? 'Отмена' : 'Добавить товар'}</button></div></div>
+      ${S.add ? addForm() : ''}
+      <div class="table-wrap"><table><tr><th></th><th>Товар</th><th>Категория</th><th class="r">Цена</th><th>Цвета</th><th>Варианты</th><th class="r">Продано</th><th>Статус</th><th></th></tr>
+      ${list.map((p) => `<tr style="${p.active ? '' : 'opacity:.55'}"><td style="width:56px;text-align:center">${Art.render(p, 40, 'back', 52)}</td><td><b>${esc(p.brand)} ${esc(p.name)}</b></td>
+        <td><span class="badge badge-gray">${esc(catName(p.category))}</span></td><td class="r num">${som(p.price)}</td>
+        <td>${(p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }]).map((c) => `<span title="${esc(c.name)}" class="sw" style="background:${esc(c.hex)}"></span>`).join('')}<div class="sub">${esc((p.colors && p.colors.length ? p.colors : [{ name: p.color_name }]).map((c) => c.name).join(', '))}</div></td>
+        <td>${esc(p.storages.join(' / '))}<div class="sub">${esc(p.option_label || 'Вариант')}</div></td><td class="r num">${p.sold}</td>
+        <td>${p.active ? '<span class="badge badge-green">На витрине</span>' : '<span class="badge badge-gray">Скрыт</span>'}</td>
+        <td class="r" style="white-space:nowrap"><button class="btn btn-outline btn-sm" onclick="toggle(${p.id})">${p.active ? 'Скрыть' : 'Показать'}</button> <button class="btn btn-ghost btn-sm s-del" onclick="del(${p.id})" title="Удалить" aria-label="Удалить ${esc(p.name)}">${I('trash', 16, 2)}</button></td></tr>`).join('') || `<tr><td colspan="9" class="o-empty">${S.products.length ? 'Ничего не нашли' : 'Товаров пока нет — добавьте первый'}</td></tr>`}</table></div>
+      <p class="o-note">Скрытый товар не видят покупатели, его можно вернуть кнопкой «Показать». Удалённый товар пропадает из каталога, но остаётся в истории продаж.</p></div>
   </main></div>`;
+  bindChart();
+}
+function keep(id) { const el = $(id), pos = el.selectionStart; view(); const n = $(id); n.focus(); n.setSelectionRange(pos, pos); }
+function addForm() {
+  return `<div class="s-add"><div class="o-form4">
+    <div class="field"><label>Категория</label><select class="input" id="np_cat">${S.cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>Бренд</label><input class="input" id="np_brand" placeholder="Apple"></div>
+    <div class="field"><label>Модель</label><input class="input" id="np_name" placeholder="iPhone 16"></div>
+    <div class="field"><label>Цена базового варианта, сом</label><input class="input" id="np_price" type="number" min="1" placeholder="79900"></div>
+    <div class="field"><label>Варианты через запятую</label><input class="input" id="np_st" placeholder="128 ГБ, 256 ГБ"></div>
+    <div class="field"><label>Что это за вариант</label><input class="input" id="np_lbl" placeholder="Память / Диагональ / Размер"></div>
+    <div class="field"><label>Доплата за следующий вариант, сом</label><input class="input" id="np_step" type="number" min="0" value="0"></div>
+    <div class="field"><label>Цвета через запятую</label><input class="input" id="np_colors" placeholder="Чёрный, Белый"></div>
+  </div><div class="s-add-f"><span class="o-note" style="margin:0">Товар сразу появится у покупателей${S.me.status === 'active' ? '' : ' после активации магазина'}; рассрочку и проверку клиента Bereke берёт на себя.</span><button class="btn btn-primary btn-sm" onclick="addProduct()">Добавить в каталог</button></div></div>`;
+}
+const PALETTE = { 'чёрн': '#232325', 'черн': '#232325', 'бел': '#F2F2F0', 'сер': '#8E9196', 'син': '#2D4F8A', 'голуб': '#9DC3E6', 'зел': '#4E7A58', 'красн': '#C8323A', 'роз': '#E8B9C4', 'фиол': '#7B62B0', 'золот': '#D9AE55', 'серебр': '#CFD3D6', 'black': '#232325', 'white': '#F2F2F0', 'gray': '#8E9196', 'grey': '#8E9196', 'blue': '#2D4F8A', 'green': '#4E7A58', 'red': '#C8323A', 'pink': '#E8B9C4', 'gold': '#D9AE55', 'silver': '#CFD3D6' };
+const hexOf = (name) => { const n = name.toLowerCase(); const k = Object.keys(PALETTE).find((x) => n.includes(x)); return k ? PALETTE[k] : '#5A5D62'; };
+function addProduct() {
+  const storages = $('np_st').value.split(',').map((x) => x.trim()).filter(Boolean), colors = $('np_colors').value.split(',').map((x) => x.trim()).filter(Boolean).map((name) => ({ name, hex: hexOf(name) }));
+  if (!$('np_brand').value.trim() || !$('np_name').value.trim()) return toast('Укажите бренд и модель', true);
+  if (!(Number($('np_price').value) > 0)) return toast('Укажите цену', true);
+  if (!colors.length) colors.push({ name: 'Стандарт', hex: '#5A5D62' });
+  act(async () => {
+    await API.post('/seller/products', { category: $('np_cat').value, brand: $('np_brand').value.trim(), name: $('np_name').value.trim(), price: Number($('np_price').value),
+      storages: storages.length ? storages : ['Стандарт'], option_label: $('np_lbl').value.trim() || 'Вариант', option_step: Number($('np_step').value) || 0, colors, color_name: colors[0].name, color_hex: colors[0].hex });
+    S.add = false;
+  }, 'Товар добавлен в каталог');
+}
+const toggle = (id) => { const p = S.products.find((x) => x.id === id); act(() => API.put('/seller/products/' + id, { active: !p.active }), p.active ? 'Товар скрыт с витрины' : 'Товар снова на витрине'); };
+function del(id) { const p = S.products.find((x) => x.id === id); if (!confirm(`Удалить «${p.brand} ${p.name}» из каталога?\nПокупатели больше не увидят товар. История продаж сохранится.`)) return; act(() => API.req('DELETE', '/seller/products/' + id), 'Товар удалён'); }
+
+let chartData = [];
+function chart() {
+  const now = new Date(), ms = [];
+  for (let i = 11; i >= 0; i--) { const from = new Date(now.getFullYear(), now.getMonth() - i, 1), to = new Date(now.getFullYear(), now.getMonth() - i + 1, 1), xs = S.sales.filter((x) => x.at >= from && x.at < to);
+    ms.push({ label: MON[from.getMonth()] + (i === 11 || from.getMonth() === 0 ? ' ' + String(from.getFullYear()).slice(2) : ''), full: MONF[from.getMonth()] + ' ' + from.getFullYear(), n: xs.length, gmv: xs.reduce((a, x) => a + x.price, 0) }); }
+  chartData = ms;
+  const W = 760, H = 220, L = 56, R = 8, T = 14, B = 28, max = Math.max(1, ...ms.map((x) => x.gmv)), p10 = Math.pow(10, Math.floor(Math.log10(max / 4))), f = max / 4 / p10;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p10, top = Math.ceil(max / step) * step, y = (v) => T + (H - T - B) * (1 - v / top), gw = (W - L - R) / 12, bw = Math.min(26, gw * 0.55);
+  let g = '';
+  for (let v = 0; v <= top + 1; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" class="ax">${v ? short(v) : '0'}</text>`;
+  ms.forEach((m, i) => { const x = L + gw * i + (gw - bw) / 2, yt = y(m.gmv), h = y(0) - yt, r = Math.min(4, h);
+    if (h > 0) g += `<path class="sb" d="M${x},${y(0)} V${yt + r} Q${x},${yt} ${x + r},${yt} H${x + bw - r} Q${x + bw},${yt} ${x + bw},${yt + r} V${y(0)} Z"/>`;
+    g += `<text x="${L + gw * i + gw / 2}" y="${H - 8}" text-anchor="middle" class="ax">${m.label}</text><rect class="hit" data-i="${i}" x="${L + gw * i}" y="${T}" width="${gw}" height="${H - T - B}"/>`; });
+  return `<div class="viz" id="viz"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Оборот магазина по месяцам">${g}<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" class="base"/></svg></div>`;
+}
+function bindChart() {
+  const v = $('viz'), tip = $('tip'); if (!v) return;
+  v.querySelectorAll('.hit').forEach((h) => {
+    h.addEventListener('mouseenter', () => { const m = chartData[+h.dataset.i]; h.classList.add('on'); tip.innerHTML = `<b>${m.full}</b><div>Оборот<span class="num">${som(m.gmv)}</span></div><div>Продаж<span class="num">${m.n}</span></div>`; tip.hidden = false; });
+    h.addEventListener('mousemove', (e) => { tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 14) + 'px'; tip.style.top = e.clientY + 14 + 'px'; });
+    h.addEventListener('mouseleave', () => { tip.hidden = true; h.classList.remove('on'); });
+  });
 }
 function loginView() {
-  return `<div class="login-box"><div class="brand-row" style="margin-bottom:20px;justify-content:center">${LOGO}<span class="brand-name">Bereke CRM</span></div>
-    <div class="card" style="padding:24px"><h3 style="font-size:20px;margin-bottom:4px">Вход для сотрудников</h3>
-    <p class="muted" style="font-size:14px;margin-bottom:18px">Демо-доступ: +996 555 000 000</p>
-    ${A.err ? `<div class="err">${esc(A.err)}</div>` : ''}
-    <div class="field"><label>Телефон</label><input class="input" id="ph" value="+996 555 000 000"></div>
-    ${A.otp ? `<div class="field"><label>Код из SMS</label><input class="input" id="cd" value="${esc(A.dev)}" maxlength="4" style="letter-spacing:8px;font-weight:600"></div><button class="btn btn-primary" style="width:100%" onclick="login()">Войти</button>`
-      : `<button class="btn btn-primary" style="width:100%" onclick="reqOtp()">Получить код</button>`}</div></div>`;
+  return `<div class="login-box"><div class="brand-row" style="margin-bottom:20px;justify-content:center">${Brand.mark(28)}<span class="brand-name">Bereke Бизнес</span></div>
+    <div class="card" style="padding:24px"><h3 style="font-size:20px;margin-bottom:4px">Кабинет продавца</h3>
+    <p class="muted" style="font-size:14px;margin-bottom:18px">Для магазинов-партнёров Bereke: каталог товаров и продажи в рассрочку.</p>
+    ${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}
+    <div class="field"><label>Телефон магазина</label><input class="input" id="ph" value="${esc(S.phone)}"></div>
+    ${S.otp ? `<div class="field"><label>Код из SMS</label><input class="input" id="cd" value="${esc(S.dev)}" maxlength="4" inputmode="numeric" style="letter-spacing:8px;font-weight:600" onkeydown="if(event.key==='Enter')login()"></div><button class="btn btn-primary" style="width:100%" onclick="login()">Войти</button>`
+      : `<button class="btn btn-primary" style="width:100%" onclick="reqOtp()">Получить код</button>`}
+    <p class="muted" style="font-size:12px;margin-top:12px">Демо: +996 555 100 101 — «Ай-Стор Бишкек», 102 — «Мобайл Плюс», 103 — «Электро Сити», 106 — «Алтын Зергер». Стать партнёром: +996 312 000 000.</p></div></div>`;
 }
-const reqOtp = () => run(async () => { const r = await API.post('/auth/request-otp', { phone: $('ph').value }); A.otp = true; A.dev = r.dev_code || ''; });
+async function reqOtp() { try { S.phone = $('ph').value; const r = await API.post('/auth/request-otp', { phone: S.phone }); S.otp = true; S.dev = r.dev_code || ''; S.err = ''; } catch (e) { S.err = e.message; } view(); }
 async function login() {
   try {
-    const ph = $('ph').value, r = await API.post('/auth/verify', { phone: ph, code: $('cd').value });
-    if (r.user.role !== 'admin') throw new Error('Только для сотрудников Bereke');
-    API.setToken(r.token); A.otp = false; A.err = ''; load();
-  } catch (e) { A.err = e.message; view(); }
+    const r = await API.post('/auth/verify', { phone: $('ph').value, code: $('cd').value });
+    if (r.user.role !== 'seller') { API.token = r.token; API.post('/auth/logout').catch(() => {}); API.token = ''; throw new Error('Этот номер не привязан к магазину-партнёру Bereke'); }
+    setTok(r.token); S.otp = false; S.err = ''; load();
+  } catch (e) { S.err = e.message; S.otp = false; view(); }
 }
-const runReminders = () => run(async () => { A.runDate = $('runDate').value; A.runRes = await API.post('/admin/reminders/run', { date: A.runDate }); await load(); });
-const decide = (id, d) => run(async () => { await API.post(`/admin/applications/${id}/${d}`); await load(); });
-const toggleProduct = (id) => run(async () => { const p = A.products.find((x) => x.id === id); await API.put('/admin/products/' + id, { ...p, active: !p.active }); await load(); });
-const setLimit = (id) => run(async () => { await API.put(`/admin/clients/${id}/limit`, { credit_limit: Number($('lim_' + id).value) }); await load(); });
-const addProduct = () => run(async () => {
-  await API.post('/admin/products', { seller_id: Number($('np_seller').value) || null, category: $('np_cat').value, option_label: $('np_lbl').value || 'Вариант', brand: $('np_brand').value, name: $('np_name').value, price: Number($('np_price').value),
-    color_name: $('np_color').value, color_hex: $('np_hex').value, storages: $('np_st').value.split(',').map((s) => s.trim()).filter(Boolean) });
-  await load();
-});
+function logout() { API.post('/auth/logout').catch(() => {}); setTok(''); S.me = null; view(); }
 load();
 document.addEventListener('bereke-theme', () => view());
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>

@@ -801,3 +801,14 @@ table.rep tr.total td { font-weight: 700; border-top: 2px solid var(--line); bac
   .o-form2 { grid-template-columns: 1fr; }
   .drawer { padding: 20px 16px 32px; }
 }
+/* кабинет продавца */
+.seller .viz .sb { fill: var(--brand); }
+.s-banner { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 12px; margin-bottom: 16px; font-size: 14px; background: var(--accent-50); color: var(--amber-ink); }
+.s-banner.blocked { background: var(--danger-50); color: var(--danger); }
+.sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 4px; vertical-align: -2px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.seller .s-del { width: 34px; padding: 0; color: var(--danger); }
+.s-add { border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 4px; margin-bottom: 14px; background: var(--line-2); }
+.o-form4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 12px; }
+.o-form4 .input { height: 40px; font-size: 14px; }
+.s-add-f { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0 10px; }
+@media (max-width: 900px) { .o-form4 { grid-template-columns: 1fr 1fr; } .s-add-f { flex-direction: column; align-items: stretch; } }

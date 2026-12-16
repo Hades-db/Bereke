@@ -68,6 +68,7 @@ def load(db: DB, path: Path, today: date | None = None) -> bool:
         db.flush()
         for pi in prods:
             products[pi].seller_id = s.id
+        db.add(User(phone=phone, name=contact, role="seller", seller_id=s.id, credit_limit=0, card="", created_at=s.created_at))
         sellers.append(s)
     users, cards = [], []
     for i, (name, phone, pin, off, limit, brand, bank, last4, blocked, kyc) in enumerate(data["users"]):

@@ -1,14 +1,14 @@
 /* Demo-режим: полная эмуляция API в браузере (localStorage). Включается автоматически,
    если бэкенд недоступен (например, статический хостинг) — для презентаций без сервера. */
 const Mock = (() => {
-  const KEY = 'bereke_mock_v8', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000', OWNER = '+996700000000';
+  const KEY = 'bereke_mock_v9', TERMS = [3, 6, 12, 24], OWNER = '+996700000000';
   const BLOCKED = 'Аккаунт заблокирован. Обратитесь в поддержку Bereke: +996 312 000 000';
   // Сгенерировано из backend/app/main.py (SEED_PRODUCTS, CATEGORIES): category, brand, name, price, variants, label, step, popular, colors[, variant prices]
   const SEED = [["phones", "Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], "Память", 10000, 10, [["Desert Titanium", "#C8A68A"], ["Natural Titanium", "#BDB6AA"], ["Black Titanium", "#3B3B3D"]]], ["phones", "Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 10000, 9, [["Black", "#2E3035"], ["Blue", "#D5DEE6"], ["Pink", "#F2D9DA"]]], ["phones", "Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], "Память", 10000, 8, [["Titanium Gray", "#7E7D79"], ["Titanium Black", "#2F3033"], ["Titanium Violet", "#4F4A5C"]]], ["phones", "Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], "Память", 5000, 7, [["Awesome Navy", "#2B3445"], ["Awesome Lilac", "#CDBFE0"], ["Awesome Iceblue", "#C7DDEA"]]], ["phones", "Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], "Память", 8000, 6, [["Titan Blue", "#3E5A7A"], ["Titan Black", "#2B2B2D"], ["Titan Gray", "#9A9C9E"]]], ["phones", "Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], "Память", 5000, 8, [["Moonlight White", "#EEECE8"], ["Midnight Black", "#232427"], ["Aurora Purple", "#9C86C7"]]], ["laptops", "Apple", "MacBook Air 13 M3", 109900, ["8/256 ГБ", "16/512 ГБ", "24/1 ТБ"], "Конфигурация", 25000, 9, [["Midnight", "#2E3642"], ["Starlight", "#E3DCD0"], ["Space Gray", "#7D7E80"]]], ["laptops", "ASUS", "Vivobook 15 OLED", 52900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 7000, 7, [["Quiet Blue", "#3A4A66"], ["Cool Silver", "#C9CCCF"]]], ["laptops", "Lenovo", "IdeaPad Slim 5", 64900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 8000, 6, [["Cloud Grey", "#8E9196"], ["Abyss Blue", "#2D3B55"]]], ["tablets", "Apple", "iPad Air 11 M2", 69900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 12000, 8, [["Space Gray", "#6E6F72"], ["Blue", "#9DB3C9"], ["Purple", "#C8B9D8"]]], ["tablets", "Samsung", "Galaxy Tab S9 FE", 36900, ["128 ГБ", "256 ГБ"], "Память", 6000, 6, [["Gray", "#6F7378"], ["Mint", "#BFE3D3"], ["Lavender", "#CFC4E6"]]], ["tv", "Samsung", "Crystal UHD DU8000", 42900, ["50\"", "55\"", "65\""], "Диагональ", 12000, 8, [["Black", "#1F2022"]]], ["tv", "LG", "OLED evo C4", 129900, ["48\"", "55\""], "Диагональ", 20000, 7, [["Dark Silver", "#3A3B3E"]]], ["tv", "Xiaomi", "TV A Pro 2025", 24900, ["43\"", "50\"", "55\""], "Диагональ", 6000, 7, [["Black", "#1E1F21"]]], ["audio", "Apple", "AirPods Pro 2", 24900, ["USB-C"], "Версия", 0, 9, [["White", "#F4F4F2"]]], ["audio", "Sony", "WH-1000XM5", 32900, ["Стандарт"], "Комплект", 0, 7, [["Black", "#2A2A2C"], ["Silver", "#D9D6CF"], ["Midnight Blue", "#2C3A55"]]], ["audio", "JBL", "Tune 770NC", 9900, ["Стандарт"], "Комплект", 0, 6, [["Black", "#232325"], ["Blue", "#3E63B6"], ["White", "#EDEDEB"]]], ["watches", "Apple", "Watch Series 10", 39900, ["42 мм", "46 мм"], "Размер", 3000, 8, [["Jet Black", "#26272A"], ["Rose Gold", "#E3C3B5"], ["Silver", "#D6D8DA"]]], ["watches", "Samsung", "Galaxy Watch7", 22900, ["40 мм", "44 мм"], "Размер", 2500, 6, [["Green", "#4E5B4C"], ["Cream", "#E8E2D6"], ["Silver", "#C9CBCD"]]], ["appliances", "Samsung", "Холодильник RB38", 59900, ["385 л"], "Объём", 0, 7, [["Нержавейка", "#B9BDC1"], ["Графит", "#5A5D62"], ["Белый", "#F2F2F0"]]], ["appliances", "LG", "Стиральная машина AI DD", 34900, ["7 кг", "9 кг"], "Загрузка", 6000, 7, [["Белый", "#F3F3F1"], ["Графит", "#4D5055"]]], ["appliances", "Dyson", "Пылесос V15 Detect", 54900, ["Absolute"], "Комплектация", 0, 6, [["Yellow/Nickel", "#D8B13A"]]], ["gaming", "Sony", "PlayStation 5 Slim", 46900, ["Digital", "с дисководом"], "Версия", 6000, 9, [["White", "#F2F2F0"]]], ["gaming", "Nintendo", "Switch OLED", 29900, ["64 ГБ"], "Память", 0, 7, [["Neon Red/Blue", "#E60012"], ["White", "#EDEDEB"]]], ["jewelry", "SOKOLOV", "Кольцо с бриллиантом 0,3 кт", 89900, ["16", "16,5", "17", "17,5", "18"], "Размер", 0, 9, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"]]], ["jewelry", "SOKOLOV", "Серьги с бриллиантами", 64900, ["Пара"], "Комплект", 0, 8, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"]]], ["jewelry", "Bereke Gold", "Цепь «Бисмарк» 585", 54900, ["45 см", "50 см", "55 см"], "Длина", 6000, 8, [["Жёлтое золото 585", "#D9AE55"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Bereke Gold", "Обручальные кольца, пара", 39900, ["Подбор размера в салоне"], "Размеры", 0, 7, [["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Pandora", "Браслет Moments с шармами", 14900, ["17 см", "19 см", "21 см"], "Длина", 0, 6, [["Серебро 925", "#CFD3D6"], ["Розовое золото", "#E2A88F"]]], ["gold", "НБКР", "Мерный слиток золота 999,9", 11900, ["1 г", "2 г", "5 г", "10 г"], "Вес", 0, 9, [["Золото 999,9", "#D8B04C"]], [11900, 23400, 57500, 113900]], ["gold", "НБКР", "Мерный слиток серебра 999", 8900, ["50 г", "100 г", "250 г"], "Вес", 0, 6, [["Серебро 999", "#CDD1D5"]], [8900, 16900, 40900]]];
   const CATS = [["phones", "Смартфоны"], ["laptops", "Ноутбуки"], ["tablets", "Планшеты"], ["tv", "Телевизоры"], ["audio", "Наушники и аудио"], ["watches", "Умные часы"], ["appliances", "Бытовая техника"], ["gaming", "Игровые консоли"], ["jewelry", "Ювелирные украшения"], ["gold", "Золото и слитки"]];
   const RU = { new: 'Новая', review: 'На проверке', approved: 'Одобрено', rejected: 'Отказ', signed: 'Подписано' };
   let db = JSON.parse(localStorage.getItem(KEY) || 'null') || {
-    users: [{ id: 1, phone: ADMIN, name: 'Администратор Bereke', role: 'admin', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false },
+    users: [
       { id: 2, phone: '+996777123456', name: 'Токтогулов Азамат', role: 'client', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false, pw: 'demo:Bereke2026', failed: 0, lockedUntil: 0 },
       { id: 3, phone: OWNER, name: 'Владелец Bereke', role: 'owner', credit_limit: 0, card: '', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false, pw: 'demo:Owner2026', failed: 0, lockedUntil: 0 }],
     sessions: {}, products: SEED.map((s, i) => ({ id: i + 1, category: s[0], brand: s[1], name: s[2], price: s[3], storages: s[4], option_label: s[5], option_step: s[6], option_prices: s[9] || [], popular: s[7], color_name: s[8][0][0], color_hex: s[8][0][1], colors: s[8].map(([name, hex]) => ({ name, hex })), active: true })),
@@ -160,7 +160,7 @@ const Mock = (() => {
       notify(u, 'paid', 'Платёж принят', `${what} на ${money(tx.amount)} с карты ${card} · договор ${a.number}. Следующий — ${money(nn.amount)} ${dayLong(nn.due_date)}. Осталось ${money(leftOf(i))}.`, i.id); }
   }
   /* ---------- продавцы, демо-история и панель владельца (зеркало backend/app/history.py и owner.py) ---------- */
-  const onSale = (p) => { if (!p.active) return false; const s = p.seller_id && db.sellers.find((x) => x.id === p.seller_id); return !s || s.status === 'active'; };
+  const onSale = (p) => { if (!p.active || p.deleted) return false; const s = p.seller_id && db.sellers.find((x) => x.id === p.seller_id); return !s || s.status === 'active'; };
   const commission = (price, pct) => Math.floor(price * pct / 100 + 0.5);
   const hsh = (k, j) => (k * 7919 + j * 104729) % 1000;
   const dOf = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -178,7 +178,8 @@ const Mock = (() => {
     const today = dOf(todayIso()), DECL = 'Недостаточно средств на карте';
     const sellers = data.sellers.map(([name, legal_name, inn, address, phone, contact, bank, account, commission_pct, status, off, prods], i) => {
       const s = { id: i + 1, name, legal_name, inn, address, phone, contact, bank, account, commission_pct, status, created_at: atIso(addDays(today, off), 11) };
-      prods.forEach((pi) => (db.products[pi].seller_id = s.id)); return s;
+      prods.forEach((pi) => (db.products[pi].seller_id = s.id));
+      db.users.push({ id: nextId(db.users), phone, name: contact, role: 'seller', seller_id: s.id, credit_limit: 0, card: '', pin: '', created_at: s.created_at }); return s;
     });
     db.sellers = sellers;
     // демо-клиенты идут после сотрудников и демо-клиента презентации; номера договоров — до заявок из приложения
@@ -236,6 +237,41 @@ const Mock = (() => {
     db.payouts = pays.map(([d, sid, amount], i) => ({ id: i + 1, seller_id: sid, amount, reference: `ПП-${String(i + 1).padStart(6, '0')}`, demo: true, created_at: atIso(d, 11, 30) }));
     users.forEach((u) => delete u.cardId);
   }
+  function ensureSellerUser(s) {
+    if (!s.phone) return;
+    s.phone = normPhone(s.phone);
+    const acc = db.users.find((x) => x.seller_id === s.id && x.role === 'seller'), other = db.users.find((x) => x.phone === s.phone);
+    if (other && other !== acc) throw err(409, 'Этот телефон уже используется другим аккаунтом Bereke');
+    if (acc) { acc.phone = s.phone; acc.name = s.contact || s.name; }
+    else db.users.push({ id: nextId(db.users), phone: s.phone, name: s.contact || s.name, role: 'seller', seller_id: s.id, credit_limit: 0, card: '', pin: '', created_at: new Date().toISOString() });
+  }
+  function sellerApi(u, method, path, body) {
+    if (u.role !== 'seller' || !u.seller_id) throw err(403, 'Только для продавцов — партнёров Bereke');
+    const s = db.sellers.find((x) => x.id === u.seller_id); let m;
+    const own = (id) => { const p = db.products.find((x) => x.id === id && x.seller_id === s.id && !x.deleted); if (!p) throw err(404, 'Товар не найден'); return p; };
+    const out = (p) => ({ ...p, colors: colorsOf(p), sold: db.apps.filter((a) => a.product_id === p.id && a.status === 'signed').length });
+    if (method === 'GET' && path === '/seller/me') return { name: s.name, legal_name: s.legal_name, address: s.address, status: s.status, contact: u.name, phone: u.phone };
+    if (path === '/seller/products') {
+      if (method === 'GET') return db.products.filter((p) => p.seller_id === s.id && !p.deleted).sort((a, b) => b.id - a.id).map(out);
+      if (!body.brand || !body.name || !(body.price > 0) || !body.storages?.length || !body.color_name) throw err(422, 'Проверьте заполнение полей');
+      if (!CATS.some(([id]) => id === body.category)) throw err(422, 'Неизвестная категория');
+      const p = { option_label: 'Память', option_step: 10000, option_prices: [], color_hex: '#27272A', colors: [], popular: 5, active: true, ...body, id: nextId(db.products), seller_id: s.id, deleted: false };
+      db.products.push(p); return out(p);
+    }
+    if ((m = path.match(/^\/seller\/products\/(\d+)$/))) {
+      const p = own(+m[1]);
+      if (method === 'DELETE') { p.deleted = true; p.active = false; return { ok: true }; }
+      if (body.active != null) p.active = !!body.active;
+      if (body.price != null) { if (!(body.price > 0 && body.price <= 1e7)) throw err(422, 'Проверьте цену'); p.price = body.price; }
+      return out(p);
+    }
+    if (method === 'GET' && path === '/seller/sales') return db.apps.filter((a) => a.seller_id === s.id && a.status === 'signed').sort((a, b) => b.id - a.id).map((a) => {
+      const cu = db.users.find((x) => x.id === a.user_id), parts = (cu.name || '').split(/\s+/).filter(Boolean), i = db.insts.find((x) => x.application_id === a.id);
+      return { number: a.number, signed_at: (i && i.created_at) || a.created_at, product_id: a.product_id, device: a.device, color: a.color, category: db.products.find((p) => p.id === a.product_id).category,
+        price: a.price, months: a.months, buyer: parts.length >= 2 ? `${parts[1]} ${parts[0][0]}.` : parts[0] || 'Покупатель' };
+    });
+    throw err(404, 'Не найдено');
+  }
   const sellerOut = (s) => ({ id: s.id, name: s.name, legal_name: s.legal_name, inn: s.inn, address: s.address, phone: s.phone, contact: s.contact, bank: s.bank, account: s.account, commission_pct: s.commission_pct, status: s.status, created_at: s.created_at });
   function ownerApi(u, method, path, body) {
     if (u.role !== 'owner') throw err(403, 'Только для владельца Bereke');
@@ -246,8 +282,8 @@ const Mock = (() => {
       return {
         generated_at: new Date().toISOString(), categories: CATS.map(([id, name]) => ({ id, name })), sellers: db.sellers.map(sellerOut),
         users: db.users.filter((x) => x.role === 'client').map((x) => ({ id: x.id, name: x.name, phone: phoneFmt(x.phone), pin: x.pin || '', created_at: x.created_at || db.created, kyc: kycDone(x), blocked: !!x.blocked, credit_limit: x.credit_limit, card: x.card, demo: !!x.demo })),
-        staff: db.users.filter((x) => x.role !== 'client').map((x) => ({ id: x.id, name: x.name, phone: phoneFmt(x.phone), role: x.role, created_at: x.created_at || db.created })),
-        products: db.products.map((p) => ({ id: p.id, seller_id: p.seller_id || null, category: p.category, brand: p.brand, name: p.name, active: p.active })),
+        staff: db.users.filter((x) => x.role !== 'client').map((x) => ({ id: x.id, name: x.name, phone: phoneFmt(x.phone), role: x.role, seller_id: x.seller_id || null, created_at: x.created_at || db.created })),
+        products: db.products.map((p) => ({ id: p.id, seller_id: p.seller_id || null, category: p.category, brand: p.brand, name: p.name, active: p.active, deleted: !!p.deleted })),
         apps: db.apps.map((a) => { const i = instOf(a.id); return { id: a.id, number: a.number, user_id: a.user_id, product_id: a.product_id, seller_id: a.seller_id || null, category: prod(a.product_id).category, device: a.device, price: a.price, down: a.down_amount, total: a.total, months: a.months, overpayment: a.overpayment, commission_pct: a.commission_pct || 0, status: a.status, created_at: a.created_at, demo: !!a.demo,
           inst: i ? { id: i.id, created_at: i.created_at || a.created_at, auto_pay: i.auto_pay, status: i.status } : null }; }),
         payments: db.insts.flatMap((i) => i.payments.map((p) => [i.application_id, p.number, p.due_date, p.amount, p.paid ? p.paid_at || i.created_at || db.created : null])),
@@ -272,11 +308,11 @@ const Mock = (() => {
     if (method === 'POST' && path === '/owner/sellers') {
       if (!body.name) throw err(422, 'Укажите название магазина');
       const s = { id: nextId(db.sellers), legal_name: '', inn: '', address: '', phone: '', contact: '', bank: '', account: '', commission_pct: 5, status: 'pending', created_at: new Date().toISOString(), ...checkSeller(body) };
-      db.sellers.push(s); return sellerOut(s);
+      ensureSellerUser(s); db.sellers.push(s); return sellerOut(s);
     }
     if ((m = path.match(/^\/owner\/sellers\/(\d+)(\/payout)?$/))) {
       const s = db.sellers.find((x) => x.id === +m[1]); if (!s) throw err(404, 'Продавец не найден');
-      if (!m[2]) { Object.assign(s, checkSeller(body)); return sellerOut(s); }
+      if (!m[2]) { const upd = checkSeller(body), old = { ...s }; Object.assign(s, upd); try { ensureSellerUser(s); } catch (e) { Object.assign(s, old); throw e; } return sellerOut(s); }
       if (s.status === 'blocked') throw err(400, 'Продавец заблокирован — выплаты приостановлены');
       const owe = db.apps.filter((a) => a.seller_id === s.id && a.status === 'signed').reduce((x, a) => x + a.price - a.down_amount - commission(a.price, a.commission_pct || 0), 0);
       const amount = owe - db.payouts.filter((p) => p.seller_id === s.id).reduce((x, p) => x + p.amount, 0);
@@ -349,13 +385,13 @@ const Mock = (() => {
     if (method === 'GET' && path === '/products') { const cat = new URLSearchParams(qs || '').get('category'); return ok(db.products.filter((p) => onSale(p) && (!cat || p.category === cat)).sort((a, b) => b.popular - a.popular).map((p) => ({ ...p, colors: colorsOf(p) }))); }
     if (method === 'POST' && path === '/calc') {
       const p = db.products.find((x) => x.id === body.product_id);
-      if (!p || !p.storages.includes(body.storage)) throw err(404, 'Товар не найден');
+      if (!p || p.deleted || !p.active || !p.storages.includes(body.storage)) throw err(404, 'Товар не найден');
       return calc(variantPrice(p, body.storage), body.months, body.down_pct);
     }
     const u = db.users.find((x) => x.id === db.sessions[token]);
     if (!u) throw err(401, 'Требуется авторизация');
     if (u.blocked) throw err(403, BLOCKED);
-    const admin = () => { if (!['admin', 'owner'].includes(u.role)) throw err(403, 'Только для сотрудников Bereke'); };
+    const admin = () => { if (u.role !== 'owner') throw err(403, 'Только для владельца Bereke'); };
     if (path === '/me') {
       if (method === 'PATCH') {
         if (body.name != null) { if (body.name.trim().length < 2) throw err(422, 'Укажите ФИО'); u.name = body.name.trim(); }
@@ -500,6 +536,7 @@ const Mock = (() => {
     if (method === 'PUT' && (m = path.match(/^\/admin\/products\/(\d+)$/))) { const p = db.products.find((x) => x.id === +m[1]); Object.assign(p, body, { id: p.id }); return ok(p); }
     if (method === 'GET' && path === '/admin/sellers') return ok([...db.sellers].sort((a, b) => a.name.localeCompare(b.name)).map((x) => ({ id: x.id, name: x.name, status: x.status })));
     if (path.startsWith('/owner/')) return ok(ownerApi(u, method, path, body));
+    if (path.startsWith('/seller/')) return ok(sellerApi(u, method, path, body));
     if (path === '/admin/clients') return ok(db.users.filter((x) => x.role === 'client').reverse().map((x) => ({ id: x.id, name: x.name, phone: phoneFmt(x.phone), credit_limit: x.credit_limit })));
     if (method === 'PUT' && (m = path.match(/^\/admin\/clients\/(\d+)\/limit$/))) { const c = db.users.find((x) => x.id === +m[1]); c.credit_limit = body.credit_limit; return ok({ id: c.id, credit_limit: c.credit_limit }); }
     throw err(404, 'Не найдено');

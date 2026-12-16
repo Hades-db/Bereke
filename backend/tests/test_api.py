@@ -102,7 +102,7 @@ def test_scoring_review_and_admin(client):
     assert a["status"] == "review"
 
     assert client.get("/api/admin/stats", headers=h).status_code == 403
-    adm = login(client, "+996555000000")
+    adm = owner_login(client)
     r = client.post(f"/api/admin/applications/{a['id']}/approve", headers=adm).json()
     assert r["status"] == "approved" and r["kyc"] == "Проверен"
     assert client.post(f"/api/admin/applications/{a['id']}/reject", headers=adm).status_code == 400
@@ -222,7 +222,7 @@ def test_notifications_and_reminders(client):
     assert client.get("/api/notifications", headers=h).json()["items"][0]["kind"] == "paid"
     client.post("/api/notifications/read", json={}, headers=h)
     assert client.get("/api/notifications", headers=h).json()["unread"] == 0
-    adm = login(client, "+996555000000")
+    adm = owner_login(client)
     assert "reminder" in client.post("/api/admin/reminders/run", json={}, headers=adm).json()["created"]
     assert isinstance(client.get("/api/admin/upcoming?days=120", headers=adm).json(), list)
     assert client.get("/api/admin/stats", headers=adm).json()["notifications"] > 0
@@ -290,8 +290,9 @@ def test_owner_access_and_dataset(client):
     # владелец не входит по одному SMS-коду и не сбрасывает пароль по SMS
     client.post("/api/auth/request-otp", json={"phone": "+996700000000"})
     assert client.post("/api/auth/reset/start", json={"phone": "+996700000000"}).status_code == 403
-    staff = login(client, "+996 555 000 000")
-    assert client.get("/api/owner/dataset", headers=staff).status_code == 403
+    seller = login(client, "+996 555 100 101")
+    assert client.get("/api/owner/dataset", headers=seller).status_code == 403
+    assert client.get("/api/admin/applications", headers=seller).status_code == 403
     h = owner_login(client)
     assert client.get("/api/admin/stats", headers=h).status_code == 200  # владельцу доступна и CRM
     d = client.get("/api/owner/dataset", headers=h).json()
@@ -350,3 +351,36 @@ def test_new_application_snapshots_seller(client):
     assert a["number"] not in {x["number"] for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["demo"]}
     row = next(x for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["id"] == a["id"])
     assert row["seller_id"] == p["seller_id"] and row["commission_pct"] == 5.0 and not row["demo"]
+
+
+def test_seller_cabinet(client):
+    h = login(client, "+996 555 100 101")  # Ай-Стор Бишкек
+    me = client.get("/api/seller/me", headers=h).json()
+    assert me["name"] == "Ай-Стор Бишкек" and me["status"] == "active"
+    prods = client.get("/api/seller/products", headers=h).json()
+    assert len(prods) == 6 and all(p["seller_id"] == prods[0]["seller_id"] for p in prods) and sum(p["sold"] for p in prods) > 0
+    sales = client.get("/api/seller/sales", headers=h).json()
+    assert sales and all("commission" not in x and "phone" not in x for x in sales)
+    assert sales[0]["buyer"].endswith(".")
+    # чужой товар недоступен; клиент не попадает в кабинет
+    other = next(p for p in client.get("/api/products").json() if p["seller_id"] != prods[0]["seller_id"])
+    assert client.put(f"/api/seller/products/{other['id']}", json={"active": False}, headers=h).status_code == 404
+    assert client.get("/api/seller/products", headers=login(client, "+996 700 999 111")).status_code == 403
+    # добавить → скрыть → показать → удалить
+    body = dict(category="phones", brand="Apple", name="iPhone 16e", price=69900, color_name="Black", color_hex="#222222",
+                storages=["128 ГБ", "256 ГБ"], option_label="Память", option_step=10000, colors=[{"name": "Black", "hex": "#222222"}, {"name": "White", "hex": "#F4F4F2"}])
+    p = client.post("/api/seller/products", json=body, headers=h).json()
+    catalog = lambda: {x["id"] for x in client.get("/api/products").json()}
+    assert p["id"] in catalog()
+    client.put(f"/api/seller/products/{p['id']}", json={"active": False}, headers=h)
+    assert p["id"] not in catalog()
+    client.put(f"/api/seller/products/{p['id']}", json={"active": True, "price": 67900}, headers=h)
+    assert next(x for x in client.get("/api/products").json() if x["id"] == p["id"])["price"] == 67900
+    assert client.delete(f"/api/seller/products/{p['id']}", headers=h).json() == {"ok": True}
+    assert p["id"] not in catalog() and p["id"] not in {x["id"] for x in client.get("/api/seller/products", headers=h).json()}
+    assert client.post("/api/calc", json={"product_id": p["id"], "storage": "128 ГБ", "months": 6}).status_code == 404
+    # новый продавец от владельца получает вход по SMS; занятый номер — ошибка
+    oh = owner_login(client)
+    s = client.post("/api/owner/sellers", json={"name": "Смарт Плюс", "phone": "+996 555 200 300", "contact": "Айбек"}, headers=oh).json()
+    assert client.get("/api/seller/me", headers=login(client, "+996 555 200 300")).json()["status"] == "pending"
+    assert client.post("/api/owner/sellers", json={"name": "Дубль", "phone": "+996 777 123 456"}, headers=oh).status_code == 409

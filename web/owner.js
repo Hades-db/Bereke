@@ -9,12 +9,12 @@ const O = {
   q: '', uf: 'all', sf: 'all', tf: 'all', tk: 'all', rep: 'fin', limit: 50, toast: '',
 };
 const $ = (id) => document.getElementById(id);
-const TABS = [['dash', 'chart', 'Дашборд'], ['reports', 'doc', 'Отчёты'], ['users', 'user', 'Пользователи'], ['sellers', 'store', 'Продавцы'], ['txs', 'card', 'Операции'], ['payouts', 'wallet', 'Выплаты'], ['staff', 'shield', 'Сотрудники']];
+const TABS = [['dash', 'chart', 'Дашборд'], ['apps', 'doc', 'Заявки'], ['reports', 'docs', 'Отчёты'], ['users', 'user', 'Пользователи'], ['sellers', 'store', 'Продавцы'], ['txs', 'card', 'Операции'], ['payouts', 'wallet', 'Выплаты'], ['remind', 'bell', 'Напоминания'], ['staff', 'shield', 'Доступы']];
 const PERIODS = [['7', '7 дней'], ['30', '30 дней'], ['90', '90 дней'], ['365', '12 месяцев'], ['all', 'Всё время']];
 const MON = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const MONF = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 const KIND = { autopay: 'Автосписание', payment: 'Оплата картой', early: 'Досрочное погашение' };
-const ROLE = { owner: 'Владелец', admin: 'Сотрудник CRM' };
+const ROLE = { owner: 'Владелец', seller: 'Кабинет продавца', admin: 'Сотрудник' };
 const SST = { active: ['Активен', 'badge-green'], pending: ['На проверке', 'badge-amber'], blocked: ['Заблокирован', 'badge-red'] };
 
 /* ---------- форматирование ---------- */
@@ -55,7 +55,7 @@ function build() {
   const signed = apps.filter((a) => a.signed);
   const sel = r.sellers.map((s) => {
     const mine = signed.filter((a) => a.seller_id === s.id), paidOut = payouts.filter((p) => p.seller_id === s.id).reduce((x, p) => x + p.amount, 0);
-    return { ...s, products: r.products.filter((p) => p.seller_id === s.id), owedAll: mine.reduce((x, a) => x + a.owed, 0), paidOut, balance: mine.reduce((x, a) => x + a.owed, 0) - paidOut, overdue: mine.reduce((x, a) => x + a.overdue, 0), debt: mine.reduce((x, a) => x + a.debt, 0) };
+    return { ...s, products: r.products.filter((p) => p.seller_id === s.id && !p.deleted), owedAll: mine.reduce((x, a) => x + a.owed, 0), paidOut, balance: mine.reduce((x, a) => x + a.owed, 0) - paidOut, overdue: mine.reduce((x, a) => x + a.overdue, 0), debt: mine.reduce((x, a) => x + a.debt, 0) };
   });
   M = { today, now, users, userById, apps, appById, signed, pays, txs, payouts, sellers: sel, sellerById: new Map(sel.map((s) => [s.id, s])), cats, staff: r.staff };
 }
@@ -97,6 +97,7 @@ function months(n = 12) {
 /* ---------- загрузка и действия ---------- */
 async function load(silent) {
   if (!API.token) return view();
+  O.extra = null;
   if (!silent) { O.busy = true; view(); }
   try { O.raw = await API.get('/owner/dataset'); O.err = ''; build(); }
   catch (e) { if (/авториз|владельц|заблок/i.test(e.message)) setOwnerToken(''); O.err = e.message; }
@@ -104,7 +105,7 @@ async function load(silent) {
 }
 const act = async (fn, ok) => { try { O.err = ''; await fn(); await load(true); if (ok) toast(ok); } catch (e) { toast(e.message, true); } };
 function toast(msg, bad) { O.toast = msg; let t = $('otoast'); if (!t) { t = document.createElement('div'); t.id = 'otoast'; document.body.appendChild(t); } t.className = 'otoast' + (bad ? ' bad' : ''); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3200); }
-function go(tab) { O.tab = tab; O.limit = 50; O.q = ''; O.drawer = null; history.replaceState(null, '', '#' + tab); view(); window.scrollTo(0, 0); }
+function go(tab) { O.extra = null; O.tab = tab; O.limit = 50; O.q = ''; O.drawer = null; history.replaceState(null, '', '#' + tab); view(); window.scrollTo(0, 0); }
 function setPeriod(p) { O.period = p; localStorage.setItem('bereke_owner_period', p); view(); }
 function setReal(v) { O.real = v; localStorage.setItem('bereke_owner_real', v ? '1' : '0'); build(); view(); }
 function csv(name, head, rows) {
@@ -118,19 +119,19 @@ function csv(name, head, rows) {
 function view() {
   if (!API.token) return ($('root').innerHTML = loginView());
   if (!M) return ($('root').innerHTML = `<div class="o-loading">${O.err ? `<div class="err">${esc(O.err)}</div>` : 'Загружаем данные…'}</div>`);
-  const t = TABS.find((x) => x[0] === O.tab) || TABS[0], body = { dash: dashView, reports: reportsView, users: usersView, sellers: sellersView, txs: txsView, payouts: payoutsView, staff: staffView }[t[0]]();
+  const t = TABS.find((x) => x[0] === O.tab) || TABS[0], body = { dash: dashView, apps: appsView, remind: remindView, reports: reportsView, users: usersView, sellers: sellersView, txs: txsView, payouts: payoutsView, staff: staffView }[t[0]]();
   const s = snapshot();
   $('root').innerHTML = `<div class="admin-shell">
   <aside class="side"><div class="logo">${Brand.mark(28, '#3DDC97')}Bereke <span class="o-role">Владелец</span></div>
-    ${TABS.map(([id, ic, name]) => `<a href="#${id}" class="${t[0] === id ? 'on' : ''}" onclick="go('${id}');return false">${I(ic, 18)}${name}${id === 'sellers' && M.sellers.some((x) => x.status === 'pending') ? `<span class="badge badge-amber o-cnt">${M.sellers.filter((x) => x.status === 'pending').length}</span>` : ''}${id === 'users' && s.overdueContracts ? `<span class="badge badge-red o-cnt">${s.overdueContracts}</span>` : ''}</a>`).join('')}
+    ${TABS.map(([id, ic, name]) => `<a href="#${id}" class="${t[0] === id ? 'on' : ''}" onclick="go('${id}');return false">${I(ic, 18)}${name}${id === 'apps' && M.apps.some((a) => a.status === 'review') ? `<span class="badge badge-amber o-cnt">${M.apps.filter((a) => a.status === 'review').length}</span>` : ''}${id === 'sellers' && M.sellers.some((x) => x.status === 'pending') ? `<span class="badge badge-amber o-cnt">${M.sellers.filter((x) => x.status === 'pending').length}</span>` : ''}${id === 'users' && s.overdueContracts ? `<span class="badge badge-red o-cnt">${s.overdueContracts}</span>` : ''}</a>`).join('')}
     <div class="o-sep"></div>
-    <a href="admin.html">${I('docs', 18)}CRM сотрудников</a><a href="index.html">${I('grid', 18)}Клиентское приложение</a>
+    <a href="admin.html">${I('store', 18)}Кабинет продавца</a><a href="index.html">${I('grid', 18)}Клиентское приложение</a>
     <a href="#" onclick="Theme.toggle();return false">${I(Theme.isDark() ? 'sun' : 'moon', 18)}${Theme.isDark() ? 'Светлая тема' : 'Тёмная тема'}</a>
     <div class="who">Владелец Bereke<br><a href="#" style="padding:6px 0 0;color:#8FA197" onclick="logout();return false">Выйти</a></div></aside>
   <main class="admin-wrap o-wrap">
     <nav class="o-mnav">${TABS.map(([id, , name]) => `<button class="${t[0] === id ? 'on' : ''}" onclick="go('${id}')">${name}</button>`).join('')}</nav>
     <div class="admin-top o-top"><div><h1>${t[2]}</h1><div class="o-sub">${M.today.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })} · данные на ${M.now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}${API.demo ? ' · демо-режим' : ''}</div></div>
-      <div class="o-tools">${t[0] === 'staff' ? '' : `<div class="seg" role="group" aria-label="Период">${PERIODS.map(([v, l]) => `<button class="${O.period === v ? 'on' : ''}" onclick="setPeriod('${v}')">${l}</button>`).join('')}</div>`}
+      <div class="o-tools">${['staff', 'apps', 'remind'].includes(t[0]) ? '' : `<div class="seg" role="group" aria-label="Период">${PERIODS.map(([v, l]) => `<button class="${O.period === v ? 'on' : ''}" onclick="setPeriod('${v}')">${l}</button>`).join('')}</div>`}
         <label class="o-switch" title="Скрыть сгенерированную демо-историю и показать только операции из приложения"><input type="checkbox" ${O.real ? 'checked' : ''} onchange="setReal(this.checked)"><span></span>Только реальные</label>
         <button class="btn btn-outline btn-sm" onclick="load()" ${O.busy ? 'disabled' : ''}>${I('refresh', 16, 2)}${O.busy ? 'Обновляем…' : 'Обновить'}</button></div></div>
     ${O.err ? `<div class="err">${esc(O.err)}</div>` : ''}
@@ -387,9 +388,9 @@ function sellerDrawer(s) {
     <div class="o-form2">${f('commission_pct', 'Комиссия Bereke, %', '5', 'number')}<div class="field"><label>Статус</label><select class="input" id="s_status">${Object.entries(SST).map(([k, [n]]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     <div class="dr-sec">Реквизиты</div>
     <div class="o-form2">${f('name', 'Название магазина', 'Например, Техно Плюс')}${f('legal_name', 'Юридическое лицо', 'ОсОО «…» или ИП …')}${f('inn', 'ИНН', '14 цифр')}${f('address', 'Адрес', 'Город, улица, дом')}
-      ${f('contact', 'Контактное лицо', 'ФИО')}${f('phone', 'Телефон', '+996 …')}${f('bank', 'Банк', 'Айыл Банк')}${f('account', 'Расчётный счёт', '16 цифр')}</div>
+      ${f('contact', 'Контактное лицо', 'ФИО')}${f('phone', 'Телефон — вход в кабинет по SMS', '+996 …')}${f('bank', 'Банк', 'Айыл Банк')}${f('account', 'Расчётный счёт', '16 цифр')}</div>
     <div class="dr-act"><button class="btn btn-primary" onclick="saveSeller(${isNew ? 0 : x.id})">${isNew ? 'Добавить продавца' : 'Сохранить изменения'}</button></div>
-    ${isNew ? '' : `<div class="dr-sec">Товары · ${x.products.length}</div>${x.products.map((p) => `<div class="dr-row"><div><b>${esc(p.brand)} ${esc(p.name)}</b><div class="sub">${esc(M.cats.get(p.category) || p.category)}</div></div><div class="r">${p.active ? '<span class="badge badge-green">На витрине</span>' : '<span class="badge badge-gray">Скрыт</span>'}</div></div>`).join('') || '<div class="o-empty">Товары добавляются в CRM → Каталог</div>'}
+    ${isNew ? '' : `<div class="dr-sec">Товары · ${x.products.length}</div>${x.products.map((p) => `<div class="dr-row"><div><b>${esc(p.brand)} ${esc(p.name)}</b><div class="sub">${esc(M.cats.get(p.category) || p.category)}</div></div><div class="r">${p.active ? '<span class="badge badge-green">На витрине</span>' : '<span class="badge badge-gray">Скрыт</span>'}</div></div>`).join('') || '<div class="o-empty">Товары продавец добавляет сам в кабинете продавца</div>'}
     <div class="dr-sec">Последние выплаты</div>${pays.map((p) => `<div class="dr-row"><div><b>${esc(p.reference)}</b><div class="sub">${dtstr(p.at)} · ${esc(x.bank)} ${esc(x.account ? '•••• ' + x.account.slice(-4) : '')}</div></div><div class="r num">${som(p.amount)}</div></div>`).join('') || '<div class="o-empty">Выплат ещё не было</div>'}`}`;
 }
 function saveSeller(id) {
@@ -440,12 +441,65 @@ function payoutsView() {
 
 /* ---------- сотрудники ---------- */
 function staffView() {
-  return `<div class="card"><div class="card-head"><h3>Сотрудники и доступы</h3></div>
-    <div class="table-wrap"><table><tr><th>Сотрудник</th><th>Телефон</th><th>Роль</th><th>Доступ</th><th>С</th></tr>
-    ${M.staff.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td class="num">${esc(s.phone)}</td><td><span class="badge ${s.role === 'owner' ? 'badge-solid' : 'badge-gray'}">${ROLE[s.role] || s.role}</span></td>
-      <td class="o-small">${s.role === 'owner' ? 'Всё: панель владельца, CRM, финансы, продавцы, блокировки' : 'CRM: заявки, каталог, лимиты, напоминания'}</td><td class="num">${dstr(new Date(s.created_at))}</td></tr>`).join('')}</table></div>
-    <p class="o-note">Владелец входит по паролю и коду из SMS; восстановление пароля владельца по SMS отключено. Сотрудники CRM не видят финансовые отчёты и не могут блокировать пользователей и продавцов.</p></div>`;
+  const sName = (id) => (M.sellerById.get(id) || {}).name || '';
+  return `<div class="card"><div class="card-head"><h3>Доступы к системе</h3></div>
+    <div class="table-wrap"><table><tr><th>Пользователь</th><th>Телефон</th><th>Роль</th><th>Что доступно</th><th>С</th></tr>
+    ${M.staff.map((s) => `<tr><td><b>${esc(s.name)}</b>${s.seller_id ? `<div class="sub">${esc(sName(s.seller_id))}</div>` : ''}</td><td class="num">${esc(s.phone)}</td><td><span class="badge ${s.role === 'owner' ? 'badge-solid' : 'badge-gray'}">${ROLE[s.role] || s.role}</span></td>
+      <td class="o-small">${s.role === 'owner' ? 'Всё: финансы, отчёты, заявки, напоминания, пользователи, продавцы, выплаты' : s.role === 'seller' ? 'Свой магазин: дашборд продаж и каталог товаров' : 'Нет доступа к интерфейсу'}</td><td class="num">${dstr(new Date(s.created_at))}</td></tr>`).join('')}</table></div>
+    <p class="o-note">Владелец входит по паролю и коду из SMS; восстановление пароля владельца по SMS отключено. Продавец входит по SMS-коду на телефон магазина — телефон задаётся в карточке продавца. Продавцы не видят комиссию, выплаты и данные других магазинов.</p></div>`;
 }
+
+/* ---------- заявки (модерация) ---------- */
+const AST = { review: ['На проверке', 'badge-amber'], approved: ['Одобрено', 'badge-green'], signed: ['Подписано', 'badge-green'], rejected: ['Отказ', 'badge-red'], new: ['Новая', 'badge-gray'] };
+const scoreColor = (v) => v >= 60 ? 'background:var(--brand-50);color:var(--brand-700)' : v >= 30 ? 'background:var(--accent-50);color:var(--amber-ink)' : 'background:var(--danger-50);color:var(--danger)';
+async function extra(key, fn) {
+  if (O.extra && O.extra.key === key) return O.extra.data;
+  O.extra = { key, data: null };
+  try { O.extra.data = await fn(); } catch (e) { O.extra.data = { error: e.message }; }
+  view(); return null;
+}
+function appsView() {
+  O.af = O.af || 'review';
+  const data = O.extra && O.extra.key === 'apps:' + O.af ? O.extra.data : (extra('apps:' + O.af, () => API.get('/admin/applications' + (O.af === 'all' ? '' : '?status=' + O.af))), null);
+  const cnt = (st) => (st === 'all' ? M.apps.length : M.apps.filter((a) => a.status === st).length), q = O.q.trim().toLowerCase();
+  const list = Array.isArray(data) ? data.filter((a) => !q || a.number.toLowerCase().includes(q) || a.client.toLowerCase().includes(q) || a.device.toLowerCase().includes(q)) : [];
+  return `<div class="card"><div class="card-head o-wrapc"><div class="chips">${[['review', 'На проверке'], ['approved', 'Одобрено, ждут подписи'], ['signed', 'Подписано'], ['rejected', 'Отказ'], ['all', 'Все']].map(([id, n]) => `<button class="${O.af === id ? 'on' : ''}" onclick="O.af='${id}';O.limit=50;view()">${n} <span>${cnt(id)}</span></button>`).join('')}</div>
+    <div class="o-search">${I('search', 16)}<input id="q" placeholder="Клиент, договор или товар" value="${esc(O.q)}" oninput="O.q=this.value;rerenderKeep('q')"></div></div>
+    ${data && data.error ? `<div class="err">${esc(data.error)}</div>` : ''}
+    <div class="table-wrap"><table><tr><th>Заявка</th><th>Клиент</th><th>Товар и условия</th><th class="r">Сумма</th><th>Скоринг</th><th>KYC</th><th>Статус</th><th></th></tr>
+    ${!data ? '<tr><td colspan="8" class="o-empty">Загружаем…</td></tr>' : list.slice(0, O.limit).map((a) => `<tr><td class="num">${esc(a.number)}<div class="sub">${new Date(a.created_at).toLocaleDateString('ru-RU')}</div></td>
+      <td><b>${esc(a.client)}</b><div class="sub">${esc(a.phone)}${a.pin ? ` · ПИН ${esc(a.pin)}` : ''}</div></td>
+      <td>${esc(a.device)}${a.color ? `, ${esc(a.color)}` : ''}<div class="sub">${a.months} мес · ${esc(a.employer)}, доход ${som(a.income)}</div></td>
+      <td class="r num"><b>${som(a.total)}</b><div class="sub">${som(a.monthly)}/мес</div></td><td><span class="score" style="${scoreColor(a.score)}">${a.score}</span><div class="sub">${esc(a.score_note)}</div></td>
+      <td>${a.kyc === 'Проверен' ? `<span class="badge badge-green">${I('check', 12, 3)}Да</span>` : '<span class="badge badge-gray">Нет</span>'}</td><td><span class="badge ${AST[a.status][1]}">${AST[a.status][0]}</span></td>
+      <td class="r" style="white-space:nowrap">${a.status === 'review' ? `<button class="btn btn-primary btn-sm" onclick="decide(${a.id},'approve')">Одобрить</button> <button class="btn btn-outline btn-sm" onclick="decide(${a.id},'reject')">Отклонить</button>` : ''}</td></tr>`).join('') || `<tr><td colspan="8" class="o-empty">${O.af === 'review' ? 'Все заявки рассмотрены — новые появятся, когда скоринг отправит заявку на ручную проверку' : 'Заявок нет'}</td></tr>`}</table></div>
+    ${list.length > O.limit ? `<button class="btn btn-outline btn-sm o-more" onclick="O.limit+=100;view()">Показать ещё ${Math.min(100, list.length - O.limit)} из ${list.length - O.limit}</button>` : ''}
+    <p class="o-note">Скоринг одобряет заявку автоматически при нагрузке до 35% дохода, при 35–50% — отправляет на ручную проверку, выше — отказ. Клиент получает уведомление о решении.</p></div>`;
+}
+const decide = (id, d) => act(async () => { await API.post(`/admin/applications/${id}/${d}`); O.extra = null; }, d === 'approve' ? 'Заявка одобрена — клиент получил уведомление' : 'Заявка отклонена');
+
+/* ---------- напоминания ---------- */
+function remindView() {
+  const data = O.extra && O.extra.key === 'remind' ? O.extra.data : (extra('remind', async () => { const [stats, upcoming] = await Promise.all([API.get('/admin/stats'), API.get('/admin/upcoming?days=14')]); return { stats, upcoming }; }), null);
+  if (!data) return '<div class="card"><div class="o-empty">Загружаем…</div></div>';
+  if (data.error) return `<div class="err">${esc(data.error)}</div>`;
+  const s = data.stats, R = O.runRes;
+  return `<div class="stat-grid">${kpi('Отправлено уведомлений', sum(s.notifications || 0), 'push в приложении')}${kpi('Из них SMS', sum(s.sms_sent || 0), 'по настройкам клиента')}
+    ${kpi('Платежей за 14 дней', sum(data.upcoming.filter((u) => u.days >= 0).length), som(data.upcoming.filter((u) => u.days >= 0).reduce((x, u) => x + u.amount, 0)))}${kpi('Просрочено', sum(data.upcoming.filter((u) => u.days < 0).length), som(data.upcoming.filter((u) => u.days < 0).reduce((x, u) => x + u.amount, 0)))}</div>
+  <div class="card"><div class="card-head"><h3>Рассылка напоминаний</h3></div>
+    <p class="o-note" style="margin:0 0 12px">Ежедневная задача: напоминания за 3 и 1 день, в день платежа — автосписание с карты, при просрочке — уведомления на 1, 3 и 7 день. В продакшене запускается планировщиком в 10:00; здесь можно прогнать её на любую дату.</p>
+    <div class="o-tools"><input class="input" type="date" id="runDate" value="${O.runDate || dayKey(new Date())}" style="width:170px;height:38px;font-size:14px">
+      <button class="btn btn-primary btn-sm" onclick="runReminders()">${I('send', 16, 2)}Запустить рассылку</button>
+      ${R ? `<span class="badge badge-green">${R.date.split('-').reverse().join('.')}: напоминаний ${R.created.reminder}, автосписаний ${R.created.autopay}${R.created.autopay_fail ? `, отказов ${R.created.autopay_fail}` : ''}, «день платежа» ${R.created.due}, просрочек ${R.created.overdue}</span>` : ''}</div></div>
+  <div class="card"><div class="card-head"><h3>Платежи на ближайшие 14 дней и просроченные</h3></div>
+    <div class="table-wrap"><table><tr><th>Дата платежа</th><th>Клиент</th><th>Договор</th><th class="r">Сумма</th><th>Способ</th><th>Статус</th></tr>
+    ${data.upcoming.slice(0, O.limit).map((u) => `<tr><td class="num"><b>${u.due_date.split('-').reverse().join('.')}</b><div class="sub">${u.days < 0 ? 'просрочка ' + -u.days + ' дн.' : u.days === 0 ? 'сегодня' : 'через ' + u.days + ' дн.'}</div></td>
+      <td><b>${esc(u.client)}</b><div class="sub">${esc(u.phone)}</div></td><td class="num">${esc(u.number)}</td><td class="r num"><b>${som(u.amount)}</b></td>
+      <td>${u.auto_pay ? '<span class="badge badge-green">Автосписание</span>' : '<span class="badge badge-gray">Вручную</span>'}</td>
+      <td>${u.days < 0 ? '<span class="badge badge-red">Просрочен</span>' : u.days <= 3 ? '<span class="badge badge-amber">Напомнили</span>' : '<span class="badge badge-gray">Ожидается</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="o-empty">В ближайшие 14 дней платежей нет</td></tr>'}</table></div>
+    ${data.upcoming.length > O.limit ? `<button class="btn btn-outline btn-sm o-more" onclick="O.limit+=100;view()">Показать ещё</button>` : ''}</div>`;
+}
+const runReminders = () => act(async () => { O.runDate = $('runDate').value; O.runRes = await API.post('/admin/reminders/run', { date: O.runDate }); O.extra = null; }, 'Рассылка выполнена');
 
 /* ---------- боковая панель ---------- */
 function drawerView() {
