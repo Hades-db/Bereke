@@ -6,6 +6,7 @@ const S = {
   flow: false, step: 1, draft: null, application: null, installments: [], form: {}, consent: true, previews: {},
   scoring: null, signFor: null, signCode: '', otpSent: false, devCode: '', phoneRaw: localStorage.getItem('bereke_last_phone') || '',
   screen: 'splash', sec: false, af: null, pin: null, onb: 0,
+  notifs: [], unread: 0, lastNid: 0, ns: null, nset: false,
   instId: null, chat: false, chatLog: null, notifSeen: false, resendUntil: 0, resendFn: null,
 };
 const $ = (id) => document.getElementById(id);
@@ -62,14 +63,16 @@ async function loadUser() {
   const [inst, apps] = await Promise.all([API.get('/installments'), API.get('/applications')]);
   S.installments = inst;
   S.application = apps.find((a) => ['review', 'approved', 'rejected'].includes(a.status)) || null;
+  await Promise.all([loadNotifySettings(), loadNotifs(true)]);
 }
 
 /* ---------- router ---------- */
-function goTab(t) { go(() => { S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; }); }
+function goTab(t) { go(() => { S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; S.nset = false; }); }
 function back() {
   go(() => {
     if (S.chat) S.chat = false;
     else if (S.sec) S.sec = false;
+    else if (S.nset) S.nset = false;
     else if (S.active) S.active = null;
     else if (S.instId) S.instId = null;
     else if (S.flow && !S.application && S.draft && S.step === 2) { saveForm(); S.step = 1; }
@@ -78,7 +81,7 @@ function back() {
 }
 function render() {
   const el = $('screen'), y = el.scrollTop;
-  const hl = S.active || S.flow ? 'catalog' : S.instId ? 'payments' : S.sec ? 'profile' : S.tab;
+  const hl = S.active || S.flow ? 'catalog' : S.instId ? 'payments' : S.sec || S.nset ? 'profile' : S.tab;
   const tabs = [['home', 'home', 'Главная'], ['catalog', 'grid', 'Каталог'], ['payments', 'wallet', 'Платежи'], ['profile', 'user', 'Профиль']];
   const pending = !!(S.draft || S.application);
   $('tabBar').innerHTML = tabs.map(([k, ic, l]) => `<button class="tab ${hl === k ? 'active' : ''}" onclick="goTab('${k}')">${I(ic, 24, hl === k ? 2 : 1.6)}<span>${l}</span>${k === 'home' && pending ? '<span class="dot"></span>' : ''}</button>`).join('');
@@ -89,6 +92,7 @@ function render() {
   else if (authScreen) { S.screen = authScreen; el.innerHTML = authRender(); }
   else if (S.chat) el.innerHTML = chatView();
   else if (S.sec) el.innerHTML = securityView();
+  else if (S.nset) el.innerHTML = notifSettingsView();
   else if (S.active) el.innerHTML = productView();
   else if (S.flow) el.innerHTML = flowView();
   else if (S.instId) el.innerHTML = scheduleView();
@@ -100,7 +104,7 @@ function render() {
 }
 const navbar = (t, { sub = '', backBtn = true, right = '' } = {}) => `<div class="navbar"><div class="l">${backBtn ? `<button class="nbtn" onclick="back()">${I('left', 22, 2)}</button>` : ''}</div>
   <div class="ttl"><h1>${esc(t)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div><div class="r">${right}</div></div>`;
-const bellBtn = () => `<button class="nbtn" onclick="openSheet('notifSheet')">${I('bell', 21)}${S.notifSeen ? '' : '<span class="pip"></span>'}</button>`;
+const bellBtn = () => `<button class="nbtn" aria-label="Уведомления" onclick="openNotifSheet()">${I('bell', 21)}<span class="bell-cnt" style="${S.unread ? '' : 'display:none'}">${S.unread > 9 ? '9+' : S.unread}</span></button>`;
 const themeBtn = () => `<button class="nbtn" title="Тема оформления" onclick="Theme.toggle()">${I(Theme.isDark() ? 'sun' : 'moon', 20)}</button>`;
 const chatBtn = () => `<button class="nbtn" onclick="openChat()">${I('chat', 21)}</button>`;
 
@@ -150,19 +154,17 @@ function homeView() {
   <div class="sec">
     <div class="limit-hero"><div class="orn">${Brand.mark(120, '#fff')}</div><div class="k">Ваш лимит рассрочки</div><div class="v num">${fmt(available())}</div>
       <div class="s">Без первого взноса · 0% переплаты до 12 месяцев</div><button class="btn" onclick="goTab('catalog')">Выбрать технику</button></div>
+    ${appCard ? `<button class="card" style="width:100%;text-align:left;display:flex;gap:12px;align-items:center" onclick="go(()=>{S.flow=true})">
+      <div class="next-card" style="border:0;padding:0;margin:0"><div class="ico">${I(appCard[0], 20, 2)}</div></div>
+      <div style="flex:1;min-width:0"><span class="badge ${appCard[1]}">${appCard[2]}</span><div style="font-weight:600;margin-top:6px">${esc(appCard[3])}</div><div class="subtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(appCard[4])}</div></div>
+      <span class="muted">${I('right', 18, 2)}</span></button>` : ''}
+    ${reminderCard()}
     <div class="sec-h"><h3>Категории</h3><button onclick="openCat('all')">Весь каталог</button></div>
     <div class="cats">${S.categories.map((c) => { const top = S.products.filter((p) => p.category === c.id).sort((a, b) => b.popular - a.popular)[0];
       return `<button class="cat" onclick="openCat('${c.id}')"><div class="art">${top ? Art.render(top, 36, 'back', 46) : I(CAT_ICON[c.id], 24)}</div><span>${CAT_SHORT[c.id] || esc(c.name)}</span></button>`; }).join('')}</div>
     ${(() => { const bar = S.products.find((p) => p.category === 'gold' && /золот/i.test(p.name)); return bar ? `<button class="gold-promo" onclick="openProduct(${bar.id})">
       <div><div class="k">Золото в рассрочку</div><div class="t">Слитки НБКР 999,9</div><div class="s">от ${fmt((bar.option_prices[0] || bar.price) / 12)}/мес · цена фиксируется в договоре</div></div>
       <div class="art">${Art.render({ ...bar, _v: bar.storages[2] || bar.storages[0] }, 86, 'back', 70)}</div></button>` : ''; })()}
-    ${appCard ? `<button class="card" style="width:100%;text-align:left;display:flex;gap:12px;align-items:center" onclick="go(()=>{S.flow=true})">
-      <div class="next-card" style="border:0;padding:0;margin:0"><div class="ico">${I(appCard[0], 20, 2)}</div></div>
-      <div style="flex:1;min-width:0"><span class="badge ${appCard[1]}">${appCard[2]}</span><div style="font-weight:600;margin-top:6px">${esc(appCard[3])}</div><div class="subtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(appCard[4])}</div></div>
-      <span class="muted">${I('right', 18, 2)}</span></button>` : ''}
-    ${next ? `<button class="next-card" style="width:100%;text-align:left" onclick="openSchedule(${next.id})"><div class="ico">${I('calendar', 20, 1.9)}</div>
-      <div style="flex:1"><div class="subtitle" style="margin:0">Ближайший платёж · ${dLong(next.next_date)}</div><div style="font-size:18px;font-weight:700" class="num">${fmt(next.next_amount)}</div><div class="subtitle" style="margin:0">${esc(next.device)}</div></div>
-      <span class="muted">${I('right', 18, 2)}</span></button>` : ''}
     <div class="sec-h" style="margin-top:14px"><h3>Популярное</h3><button onclick="openCat('all')">Все</button></div>
     <div class="hscroll">${pop.map((p) => `<button class="mini" onclick="openProduct(${p.id})"><div class="img">${Art.render(p, 92, 'back', 118)}</div><div class="n">${esc(title(p).replace(p.brand + ' ', ''))}</div><div class="p num">от ${fmt(p.price / 12)}/мес</div></button>`).join('')}</div>
     <div class="sec-h" style="margin-top:18px"><h3>Как это работает</h3></div>
@@ -321,7 +323,7 @@ async function submitApplication() {
     req.catch(() => {});
     S.scoring = { step: 0 }; render(); $('screen').scrollTop = 0;
     for (let i = 1; i <= SCORE_STEPS.length; i++) { await sleep(650); S.scoring.step = i; render(); }
-    S.application = await req; S.draft = null; S.signFor = null;
+    S.application = await req; S.draft = null; S.signFor = null; loadNotifs(true);
   } catch (e) { toast(e.message, true); }
   S.scoring = null; render(); $('screen').scrollTop = 0;
 }
@@ -400,7 +402,7 @@ function paymentsView() {
 function openSchedule(id) { go(() => { S.instId = id; S.tab = 'payments'; S.flow = false; S.active = null; }); }
 function scheduleView() {
   const i = S.installments.find((x) => x.id === S.instId); if (!i) { S.instId = null; return paymentsView(); }
-  const today = new Date().toISOString().slice(0, 10), closed = i.status === 'Погашена';
+  const today = todayISO(), closed = i.status === 'Погашена';
   const nextNo = (i.schedule.find((s) => !s.paid) || {}).number;
   const visa = S.me.card.includes('Visa');
   return `${navbar('График платежей', { sub: `Договор № ${i.number}` })}<div class="sec">
@@ -411,6 +413,8 @@ function scheduleView() {
       return `<div class="srow ${isNext ? 'next' : ''}"><div class="d">${dLong(s.due_date, true)}${isNext && i.auto_pay ? '<small>Автосписание</small>' : ''}</div><div class="a num">${fmt(s.amount)}</div><div class="c">${chip}</div></div>`;
     }).join('')}</div>
     ${closed ? `<div class="status-hero" style="padding-top:6px"><span class="badge badge-green">${I('check', 11, 3)}Рассрочка погашена полностью</span></div>` : `
+    <button class="remind-row" onclick="go(()=>{S.nset=true;S.instId=null;S.tab='profile'})">${I('bell', 18, 1.9)}<span class="grow">${((S.ns || {}).days || []).length ? 'Напомним ' + S.ns.days.map((d) => (d ? `за ${d} ${dayWord(d)}` : 'в день платежа')).join(', ') + ' в ' + S.ns.time : 'Напоминания выключены'}</span><b>Изменить</b></button>
+    <button class="remind-row" onclick="downloadIcs()">${I('calendar', 18, 1.9)}<span class="grow">Добавить даты платежей в календарь</span><b>.ics</b></button>
     <div class="list"><div class="li"><span class="bank ${visa ? 'visa' : ''}"></span><div class="grow"><div class="t" style="font-weight:600">Автосписание</div><div class="s">${esc(S.me.card)} / ${visa ? 'Visa' : 'MBank'}</div></div>
       <span class="v" style="color:${i.auto_pay ? 'var(--brand)' : 'var(--muted)'};font-weight:600">${i.auto_pay ? 'Активно' : 'Выключено'}</span><button class="toggle ${i.auto_pay ? 'on' : ''}" onclick="payAct(${i.id},'autopay')"></button></div></div>
     <button class="btn btn-primary" onclick="payAct(${i.id},'pay')">Внести платёж ${fmt(i.next_amount)}</button>
@@ -422,7 +426,7 @@ function payAct(id, what) {
   if (what === 'pay-early' && !confirm(`Погасить остаток ${fmt(inst.remaining)} с карты ${S.me.card}? Комиссий и штрафов нет.`)) return;
   if (what === 'pay' && !confirm(`Списать ${fmt(inst.next_amount)} с карты ${S.me.card}?`)) return;
   act(async () => {
-    const r = await API.post(`/installments/${id}/${what}`); S.installments = await API.get('/installments');
+    const r = await API.post(`/installments/${id}/${what}`); S.installments = await API.get('/installments'); loadNotifs(true);
     if (what === 'autopay') toast(r.auto_pay ? 'Автосписание включено' : 'Автосписание выключено');
     else toast(r.status === 'Погашена' ? 'Рассрочка полностью погашена' : 'Платёж принят');
   });
@@ -446,6 +450,7 @@ function profileView() {
       <div class="subtitle" style="margin-top:8px">«Авто» — как в настройках телефона</div></div>
     <div class="list">
       ${li('docs', 'Мои договоры', active ? `<span class="badge badge-green">${active} ${plural(active, 'активный', 'активных', 'активных')}</span>` : `${S.installments.length}`, "goTab('payments')")}
+      ${li('bell', 'Уведомления', S.unread ? `<span class="badge badge-red">${S.unread}</span>` : ((S.ns || {}).days || []).length ? 'Напоминания вкл.' : '', 'go(()=>{S.nset=true})')}
       ${li('card', 'Привязанные карты', esc(m.card.split(' ')[0]) + ', Visa', 'changeCard()')}
       ${li('globe', 'Язык: Русский', 'Кыргызча', "toast('Кыргызча версия — в следующем релизе')")}
       ${li('shield', 'Настройки безопасности & Face ID', Quick.get() ? (Quick.get().faceid ? 'Face ID' : 'Код') : '', 'go(()=>{S.sec=true})')}
@@ -490,17 +495,7 @@ function chat(text) {
 
 /* ---------- sheets ---------- */
 function openSheet(id) {
-  if (id === 'notifSheet') {
-    S.notifSeen = true;
-    const next = S.installments.find((i) => i.status === 'Активна');
-    const item = (ic, bg, color, t, s, when) => `<div class="li"><div class="notif-ico" style="background:${bg};color:${color}">${I(ic, 18, 1.9)}</div><div class="grow"><div class="t" style="font-weight:600">${t}</div><div class="s" style="line-height:1.4">${s}</div></div><span class="muted" style="font-size:11px;align-self:flex-start">${when}</span></div>`;
-    $('notifList').innerHTML = `<div class="list">
-      ${next ? item('calendar', 'var(--brand-50)', 'var(--brand)', 'Напоминание о платеже', `${fmt(next.next_amount)} по договору ${esc(next.number)} спишется ${dLong(next.next_date)}`, 'сейчас') : ''}
-      ${S.application && S.application.status === 'approved' ? item('check', 'var(--brand-50)', 'var(--brand)', 'Заявка одобрена', 'Подпишите договор по SMS, чтобы получить покупку', 'сейчас') : ''}
-      ${item('shield', 'var(--accent-50)', 'var(--amber-ink)', 'Персональный лимит', `Вам доступно до ${fmt(S.me ? S.me.credit_limit : 150000)} без первого взноса`, 'вчера')}
-      ${item('percent', 'var(--violet-50)', 'var(--violet)', '0% на Samsung Galaxy', 'Рассрочка без переплаты на 12 месяцев до конца месяца', '2 дн')}</div>`;
-    render();
-  }
+  if (id === 'notifSheet') return openNotifSheet();
   $(id).classList.add('open');
 }
 function closeSheet(id) { $(id).classList.remove('open'); }

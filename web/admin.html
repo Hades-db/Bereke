@@ -16,7 +16,7 @@
 <script src="mock.js"></script>
 <script src="api.js"></script>
 <script>
-const A = { stats: null, apps: [], products: [], clients: [], cats: [], catFilter: '', filter: '', otp: false, dev: '', err: '' };
+const A = { stats: null, apps: [], products: [], clients: [], cats: [], upcoming: [], runDate: '', runRes: null, catFilter: '', filter: '', otp: false, dev: '', err: '' };
 const $ = (id) => document.getElementById(id);
 const run = async (fn) => { try { A.err = ''; await fn(); } catch (e) { A.err = e.message; } view(); };
 const badge = (s, ru) => `<span class="badge ${s === 'approved' || s === 'signed' ? 'badge-green' : s === 'rejected' ? 'badge-red' : 'badge-amber'}">${esc(ru)}</span>`;
@@ -24,9 +24,9 @@ const badge = (s, ru) => `<span class="badge ${s === 'approved' || s === 'signed
 async function load() {
   if (!API.token) return view();
   try {
-    [A.stats, A.apps, A.products, A.clients, A.cats] = await Promise.all([
+    [A.stats, A.apps, A.products, A.clients, A.cats, A.upcoming] = await Promise.all([
       API.get('/admin/stats'), API.get('/admin/applications' + (A.filter ? '?status=' + A.filter : '')),
-      API.get('/admin/products'), API.get('/admin/clients'), API.get('/categories')]);
+      API.get('/admin/products'), API.get('/admin/clients'), API.get('/categories'), API.get('/admin/upcoming?days=14')]);
   } catch (e) { if (/авториз|сотрудник/i.test(e.message)) { API.setToken(''); A.err = e.message; } else A.err = e.message; }
   view();
 }
@@ -40,7 +40,7 @@ function view() {
   $('root').innerHTML = `<div class="admin-shell">
   <aside class="side"><div class="logo">${LOGO}Bereke</div>
     <a href="#apps" class="on">${I('doc', 18)}Заявки ${n('review') ? `<span class="badge badge-amber" style="margin-left:auto;height:20px">${n('review')}</span>` : ''}</a>
-    <a href="#catalog">${I('grid', 18)}Каталог техники</a><a href="#clients">${I('user', 18)}Клиенты и лимиты</a>
+    <a href="#catalog">${I('grid', 18)}Каталог техники</a><a href="#reminders">${I('bell', 18)}Напоминания</a><a href="#clients">${I('user', 18)}Клиенты и лимиты</a>
     <a href="index.html">${I('grid', 18)}Клиентское приложение</a>
     <a href="#" onclick="Theme.toggle();return false">${I(Theme.isDark() ? 'sun' : 'moon', 18)}${Theme.isDark() ? 'Светлая тема' : 'Тёмная тема'}</a>
     <div class="who">Администратор<br><a href="#" style="padding:6px 0 0;color:#8FA197" onclick="API.setToken('');A.stats=null;view();return false">Выйти</a></div></aside>
@@ -72,6 +72,17 @@ function view() {
     <div class="row-form"><select class="input" id="np_cat">${A.cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select><input class="input" id="np_brand" placeholder="Бренд"><input class="input" id="np_name" placeholder="Модель"><input class="input" id="np_price" type="number" placeholder="Цена, сом">
       <input class="input" id="np_color" placeholder="Цвет"><input class="input" id="np_hex" type="color" value="#27272A" style="padding:4px"><input class="input" id="np_st" placeholder="Варианты: 55&quot;, 65&quot;"><input class="input" id="np_lbl" placeholder="Название: Диагональ">
       <button class="btn btn-primary btn-sm" style="height:40px" onclick="addProduct()">Добавить</button></div></div>
+  <div class="card" id="reminders"><div class="card-head"><h3>Напоминания о платежах</h3>
+    <div style="display:flex;gap:8px;align-items:center"><span class="muted" style="font-size:13px">Отправлено уведомлений: <b>${s.notifications || 0}</b> · SMS: <b>${s.sms_sent || 0}</b></span></div></div>
+    <p class="muted" style="font-size:13px;margin-bottom:12px">Ежедневная задача: напоминания за 3 и 1 день, в день платежа — автосписание с карты, при просрочке — уведомления на 1, 3 и 7 день. В продакшене запускается планировщиком в 10:00; здесь можно прогнать её на любую дату.</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><input class="input" type="date" id="runDate" value="${A.runDate || new Date().toISOString().slice(0, 10)}" style="width:170px;height:38px;font-size:14px">
+      <button class="btn btn-primary btn-sm" onclick="runReminders()">${I('send', 16, 2)}Запустить рассылку</button>
+      ${A.runRes ? `<span class="badge badge-green">${A.runRes.date}: напоминаний ${A.runRes.created.reminder}, автосписаний ${A.runRes.created.autopay}, «день платежа» ${A.runRes.created.due}, просрочек ${A.runRes.created.overdue}</span>` : ''}</div>
+    <div class="table-wrap"><table><tr><th>Дата платежа</th><th>Клиент</th><th>Договор</th><th>Сумма</th><th>Способ</th><th>Статус</th></tr>
+    ${A.upcoming.map((u) => `<tr><td class="num"><b>${new Date(u.due_date + 'T00:00').toLocaleDateString('ru-RU')}</b><div class="sub">${u.days < 0 ? 'просрочка ' + -u.days + ' дн.' : u.days === 0 ? 'сегодня' : 'через ' + u.days + ' дн.'}</div></td>
+      <td><b>${esc(u.client)}</b><div class="sub">${esc(u.phone)}</div></td><td class="num">${esc(u.number)}</td><td class="num"><b>${fmt(u.amount)}</b></td>
+      <td>${u.auto_pay ? '<span class="badge badge-green">Автосписание</span>' : '<span class="badge badge-gray">Вручную</span>'}</td>
+      <td>${u.days < 0 ? '<span class="badge badge-red">Просрочен</span>' : u.days <= 3 ? '<span class="badge badge-amber">Напомнили</span>' : '<span class="badge badge-gray">Ожидается</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:24px 10px;text-align:center">В ближайшие 14 дней платежей нет. Чтобы увидеть напоминания, выберите дату за 1–3 дня до платежа клиента и запустите рассылку</td></tr>'}</table></div></div>
   <div class="card" id="clients"><div class="card-head"><h3>Клиенты и лимиты</h3></div>
     <div class="table-wrap"><table><tr><th>Клиент</th><th>Телефон</th><th>Лимит, сом</th><th></th></tr>
     ${A.clients.map((c) => `<tr><td><b>${esc(c.name || '—')}</b></td><td>${esc(c.phone)}</td><td><input class="input" id="lim_${c.id}" type="number" value="${c.credit_limit}" style="width:150px;height:38px;font-size:14px"></td>
@@ -95,6 +106,7 @@ async function login() {
     API.setToken(r.token); A.otp = false; A.err = ''; load();
   } catch (e) { A.err = e.message; view(); }
 }
+const runReminders = () => run(async () => { A.runDate = $('runDate').value; A.runRes = await API.post('/admin/reminders/run', { date: A.runDate }); await load(); });
 const decide = (id, d) => run(async () => { await API.post(`/admin/applications/${id}/${d}`); await load(); });
 const toggleProduct = (id) => run(async () => { const p = A.products.find((x) => x.id === id); await API.put('/admin/products/' + id, { ...p, active: !p.active }); await load(); });
 const setLimit = (id) => run(async () => { await API.put(`/admin/clients/${id}/limit`, { credit_limit: Number($('lim_' + id).value) }); await load(); });

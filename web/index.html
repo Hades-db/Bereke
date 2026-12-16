@@ -45,7 +45,7 @@
 
   <div class="sheet-overlay" id="notifSheet" onclick="if(event.target===this)closeSheet('notifSheet')">
     <div class="sheet"><div class="grab"></div>
-      <div class="sheet-head"><span></span><h3>Уведомления</h3><button class="done" onclick="closeSheet('notifSheet')">Готово</button></div>
+      <div class="sheet-head" id="notifHead"><span></span><h3>Уведомления</h3><button class="done" onclick="closeSheet('notifSheet')">Готово</button></div>
       <div class="sheet-body" id="notifList"></div>
     </div>
   </div>
@@ -66,6 +66,7 @@
 <script src="mock.js"></script>
 <script src="api.js"></script>
 <script src="auth.js"></script>
+<script src="notify.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

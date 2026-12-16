@@ -1,3 +1,4 @@
+import logging
 import os
 import random
 import secrets
@@ -15,8 +16,10 @@ from sqlalchemy.orm import Session as DB
 from . import services
 from .db import Base, engine, get_db, SessionLocal
 from .models import utcnow  # noqa
-from .models import User, Session, Otp, Product, Application, Installment, Payment
+from .models import User, Session, Otp, Product, Application, Installment, Payment, Notification
+from . import notify as N
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
 DEV_MODE = os.getenv("BEREKE_DEV", "1") == "1"  # dev: OTP codes are returned in API response
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
@@ -458,6 +461,9 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
         income=body.income, contact=body.contact.strip(), score=pts, score_note=note, status=decision,
     )
     db.add(app_row)
+    db.flush()
+    if decision == "review":
+        N.notify(db, user, "status", "Заявка на проверке", f"Заявка {app_row.number} на {app_row.device} передана специалисту. Ответим в течение 15 минут.")
     db.commit()
     return application_out(app_row)
 
@@ -499,6 +505,10 @@ def sign(app_id: int, body: SignIn, user: User = Depends(current_user), db: DB =
         inst.payments.append(Payment(**row))
     a.status = "signed"
     db.add(inst)
+    db.flush()
+    first = inst.payments[0]
+    N.notify(db, user, "contract", f"Договор {a.number} подписан",
+             f"Первый платёж {N.money(first.amount)} — {N.day_long(first.due_date)}. Напомним заранее, а в день платежа спишем с карты {user.card}.", inst.id)
     db.commit()
     return installment_out(inst)
 
@@ -530,6 +540,12 @@ def pay_one(inst_id: int, user: User = Depends(current_user), db: DB = Depends(g
         raise HTTPException(400, "Рассрочка уже погашена")
     nxt.paid_at = utcnow()  # real deployment: charge the linked card via acquirer
     close_if_done(inst)
+    a, left = inst.application, N.remaining(inst)
+    if inst.status == "closed":
+        N.notify(db, user, "closed", "Рассрочка полностью погашена", f"Договор {a.number} закрыт. Спасибо, что выбрали Bereke!", inst.id)
+    else:
+        nn = next(p for p in inst.payments if not p.paid_at)
+        N.notify(db, user, "paid", "Платёж принят", f"{N.money(nxt.amount)} по договору {a.number}. Следующий платёж {N.money(nn.amount)} — {N.day_long(nn.due_date)}. Осталось {N.money(left)}.", inst.id)
     db.commit()
     return installment_out(inst)
 
@@ -544,6 +560,7 @@ def pay_early(inst_id: int, user: User = Depends(current_user), db: DB = Depends
     for p in unpaid:
         p.paid_at = now
     close_if_done(inst)
+    N.notify(db, user, "closed", "Рассрочка погашена досрочно", f"Внесено {N.money(sum(p.amount for p in unpaid))}. Договор {inst.application.number} закрыт без комиссий и штрафов.", inst.id)
     db.commit()
     return installment_out(inst)
 
@@ -554,6 +571,76 @@ def toggle_autopay(inst_id: int, user: User = Depends(current_user), db: DB = De
     inst.auto_pay = not inst.auto_pay
     db.commit()
     return installment_out(inst)
+
+
+# ---------- notifications ----------
+@app.get("/api/notifications")
+def notifications(user: User = Depends(current_user), db: DB = Depends(get_db)):
+    N.generate_reminders(db, date.today(), user.id)  # ленивое выполнение ежедневной задачи для клиента
+    rows = db.scalars(select(Notification).where(Notification.user_id == user.id).order_by(Notification.id.desc()).limit(100)).all()
+    return {"items": [N.notification_out(n) for n in rows], "unread": sum(1 for n in rows if not n.read)}
+
+
+class ReadIn(BaseModel):
+    ids: list[int] | None = None  # None — прочитать все
+
+
+@app.post("/api/notifications/read")
+def notifications_read(body: ReadIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    q = select(Notification).where(Notification.user_id == user.id, Notification.read == False)  # noqa: E712
+    if body.ids is not None:
+        q = q.where(Notification.id.in_(body.ids))
+    for n in db.scalars(q):
+        n.read = True
+    db.commit()
+    return {"ok": True}
+
+
+class NotifySettingsIn(BaseModel):
+    push: bool = True
+    sms: bool = True
+    days: list[int] = [3, 1, 0]
+    time: str = Field(default="10:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    autopay: bool = True
+    status: bool = True
+    promo: bool = False
+
+
+@app.get("/api/me/notify")
+def get_notify(user: User = Depends(current_user)):
+    return N.settings_of(user)
+
+
+@app.put("/api/me/notify")
+def put_notify(body: NotifySettingsIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    data = body.model_dump()
+    data["days"] = sorted({d for d in data["days"] if d in (0, 1, 2, 3, 5, 7)}, reverse=True)
+    user.notify_settings = data
+    db.commit()
+    return N.settings_of(user)
+
+
+SCENARIOS = {"remind3": 3, "remind1": 1, "due": 0, "overdue": -3}
+
+
+class SimulateIn(BaseModel):
+    scenario: str
+
+
+@app.post("/api/notifications/simulate")
+def simulate(body: SimulateIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    """Демо: прогоняет ежедневную задачу «как будто сегодня» N дней до ближайшего платежа."""
+    if not DEV_MODE:
+        raise HTTPException(403, "Доступно только в демо-режиме")
+    if body.scenario not in SCENARIOS:
+        raise HTTPException(422, "Неизвестный сценарий")
+    pay = db.scalars(select(Payment).join(Installment, Payment.installment_id == Installment.id).where(
+        Installment.user_id == user.id, Installment.status == "active", Payment.paid_at.is_(None)).order_by(Payment.due_date)).first()
+    if not pay:
+        raise HTTPException(400, "Нет предстоящих платежей — оформите рассрочку")
+    when = pay.due_date - timedelta(days=SCENARIOS[body.scenario])
+    stats = N.generate_reminders(db, when, user.id, allow_autopay=body.scenario != "overdue")
+    return {"date": when.isoformat(), "created": stats}
 
 
 # ---------- admin ----------
@@ -571,6 +658,8 @@ def admin_stats(_: User = Depends(admin_user), db: DB = Depends(get_db)):
         "overdue_amount": overdue, "outstanding": outstanding,
         "npl_pct": round(overdue / outstanding * 100, 1) if outstanding else 0.0,
         "products": db.scalar(select(func.count(Product.id)).where(Product.active == True)),  # noqa: E712
+        "notifications": db.scalar(select(func.count(Notification.id))) or 0,
+        "sms_sent": db.scalar(select(func.count(Notification.id)).where(Notification.sms == True)) or 0,  # noqa: E712
     }
 
 
@@ -592,8 +681,35 @@ def admin_decide(app_id: int, decision: str, _: User = Depends(admin_user), db: 
     if a.status not in ("review", "new"):
         raise HTTPException(400, "Заявка уже обработана")
     a.status = "approved" if decision == "approve" else "rejected"
+    if decision == "approve":
+        N.notify(db, a.user, "status", "Заявка одобрена", f"{a.device}: {N.money(a.monthly)} × {a.months} мес. Подпишите договор в приложении.")
+    else:
+        N.notify(db, a.user, "status", "Заявка отклонена", f"К сожалению, по заявке {a.number} отказ. Попробуйте другую модель или срок.")
     db.commit()
     return application_out(a, admin=True)
+
+
+class RunRemindersIn(BaseModel):
+    date: str | None = None
+
+
+@app.post("/api/admin/reminders/run")
+def admin_run_reminders(body: RunRemindersIn, _: User = Depends(admin_user), db: DB = Depends(get_db)):
+    try:
+        when = date.fromisoformat(body.date) if body.date else date.today()
+    except ValueError:
+        raise HTTPException(422, "Дата в формате ГГГГ-ММ-ДД")
+    return {"date": when.isoformat(), "created": N.generate_reminders(db, when)}
+
+
+@app.get("/api/admin/upcoming")
+def admin_upcoming(days: int = 14, _: User = Depends(admin_user), db: DB = Depends(get_db)):
+    today = date.today()
+    rows = db.execute(select(Payment, Installment).join(Installment, Payment.installment_id == Installment.id).where(
+        Payment.paid_at.is_(None), Installment.status == "active", Payment.due_date <= today + timedelta(days=days))
+        .order_by(Payment.due_date)).all()
+    return [{"due_date": p.due_date.isoformat(), "days": (p.due_date - today).days, "amount": p.amount, "number": i.application.number,
+             "client": i.application.user.name or "—", "phone": fmt_phone(i.application.user.phone), "auto_pay": i.auto_pay} for p, i in rows]
 
 
 class ColorIn(BaseModel):
@@ -750,6 +866,7 @@ def startup():
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         seed(db)
+        N.generate_reminders(db)  # ежедневная задача; в продакшене — планировщик (Celery beat / cron) в 10:00
 
 
 @app.get("/admin")

@@ -284,7 +284,7 @@ async function logout(skipConfirm, msg) {
   API.post('/auth/logout').catch(() => {});
   API.setToken(''); Quick.save(null);
   Object.assign(S, { me: null, draft: null, application: null, installments: [], tab: 'home', otpSent: false, flow: false, instId: null, active: null,
-    chat: false, sec: false, form: {}, previews: {}, pin: null, screen: 'login', phoneRaw: localStorage.getItem('bereke_last_phone') || '' });
+    chat: false, sec: false, nset: false, notifs: [], unread: 0, lastNid: 0, notifInit: false, ns: null, simDate: null, form: {}, previews: {}, pin: null, screen: 'login', phoneRaw: localStorage.getItem('bereke_last_phone') || '' });
   render(); $('screen').scrollTop = 0;
   if (msg) toast(msg, true);
 }

@@ -187,3 +187,42 @@ def test_password_auth(client):
     assert client.post("/api/me/password", json={"old_password": "NewPass2026", "new_password": "Another2026"}, headers=h).status_code == 200
     client.post("/api/auth/logout", headers=h)
     assert client.get("/api/me", headers=h).status_code == 401
+
+
+def test_notifications_and_reminders(client):
+    h = login(client, "+996 700 555 777")
+    client.patch("/api/me", json={"name": "Уведомлений Тест", "pin": "21509199501234"}, headers=h)
+    for k in ("id", "id_back", "selfie"):
+        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
+    pid = next(p for p in client.get("/api/products").json() if p["name"] == "iPhone 15")["id"]
+    assert client.post("/api/notifications/simulate", json={"scenario": "remind3"}, headers=h).status_code == 400
+    a = client.post("/api/applications", headers=h, json=dict(product_id=pid, storage="128 ГБ", months=3, down_pct=0,
+                    employer="Ала-Тоо", income=200000, contact="+996 555 000")).json()
+    code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
+    inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    feed = client.get("/api/notifications", headers=h).json()
+    assert feed["unread"] == 1 and feed["items"][0]["kind"] == "contract"
+    # напоминание за 3 дня, повтор не дублирует
+    r = client.post("/api/notifications/simulate", json={"scenario": "remind3"}, headers=h).json()
+    assert r["created"]["reminder"] == 1
+    assert client.post("/api/notifications/simulate", json={"scenario": "remind3"}, headers=h).json()["created"]["reminder"] == 0
+    # клиент отключил «за 1 день» — такое напоминание не создаётся
+    s = client.put("/api/me/notify", json={"push": True, "sms": False, "days": [3, 0], "time": "09:00"}, headers=h).json()
+    assert s["days"] == [3, 0] and s["sms"] is False
+    assert client.post("/api/notifications/simulate", json={"scenario": "remind1"}, headers=h).json()["created"]["reminder"] == 0
+    # просрочка (без автосписания) и автосписание в день платежа
+    r = client.post("/api/notifications/simulate", json={"scenario": "overdue"}, headers=h).json()
+    assert r["created"]["overdue"] == 2  # 1 и 3 дня
+    r = client.post("/api/notifications/simulate", json={"scenario": "due"}, headers=h).json()
+    assert r["created"]["autopay"] == 1
+    assert client.get("/api/installments", headers=h).json()[0]["months_paid"] == 1
+    kinds = [n["kind"] for n in client.get("/api/notifications", headers=h).json()["items"]]
+    assert {"contract", "reminder", "overdue", "autopay"} <= set(kinds)
+    client.post(f"/api/installments/{inst['id']}/pay", headers=h)
+    assert client.get("/api/notifications", headers=h).json()["items"][0]["kind"] == "paid"
+    client.post("/api/notifications/read", json={}, headers=h)
+    assert client.get("/api/notifications", headers=h).json()["unread"] == 0
+    adm = login(client, "+996555000000")
+    assert "reminder" in client.post("/api/admin/reminders/run", json={}, headers=adm).json()["created"]
+    assert isinstance(client.get("/api/admin/upcoming?days=120", headers=adm).json(), list)
+    assert client.get("/api/admin/stats", headers=adm).json()["notifications"] > 0

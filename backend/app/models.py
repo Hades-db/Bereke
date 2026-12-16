@@ -25,6 +25,7 @@ class User(Base):
     card: Mapped[str] = mapped_column(String(60), default="Элкарт •••• 4821")
     password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    notify_settings: Mapped[dict] = mapped_column(JSON, default=dict)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
@@ -117,3 +118,18 @@ class Payment(Base):
     amount: Mapped[int] = mapped_column(Integer)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     installment: Mapped[Installment] = relationship(back_populates="payments")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # reminder | due | autopay | overdue | paid | closed | contract | status | promo
+    kind: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(String(400))
+    installment_id: Mapped[int | None] = mapped_column(ForeignKey("installments.id"), nullable=True)
+    dedupe_key: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    sms: Mapped[bool] = mapped_column(Boolean, default=False)  # продублировано по SMS
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

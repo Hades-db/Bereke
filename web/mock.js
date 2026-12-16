@@ -1,7 +1,7 @@
 /* Demo-режим: полная эмуляция API в браузере (localStorage). Включается автоматически,
    если бэкенд недоступен (например, статический хостинг) — для презентаций без сервера. */
 const Mock = (() => {
-  const KEY = 'bereke_mock_v5', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
+  const KEY = 'bereke_mock_v6', TERMS = [3, 6, 12, 24], ADMIN = '+996555000000';
   // Сгенерировано из backend/app/main.py (SEED_PRODUCTS, CATEGORIES): category, brand, name, price, variants, label, step, popular, colors[, variant prices]
   const SEED = [["phones", "Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], "Память", 10000, 10, [["Desert Titanium", "#C8A68A"], ["Natural Titanium", "#BDB6AA"], ["Black Titanium", "#3B3B3D"]]], ["phones", "Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 10000, 9, [["Black", "#2E3035"], ["Blue", "#D5DEE6"], ["Pink", "#F2D9DA"]]], ["phones", "Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], "Память", 10000, 8, [["Titanium Gray", "#7E7D79"], ["Titanium Black", "#2F3033"], ["Titanium Violet", "#4F4A5C"]]], ["phones", "Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], "Память", 5000, 7, [["Awesome Navy", "#2B3445"], ["Awesome Lilac", "#CDBFE0"], ["Awesome Iceblue", "#C7DDEA"]]], ["phones", "Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], "Память", 8000, 6, [["Titan Blue", "#3E5A7A"], ["Titan Black", "#2B2B2D"], ["Titan Gray", "#9A9C9E"]]], ["phones", "Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], "Память", 5000, 8, [["Moonlight White", "#EEECE8"], ["Midnight Black", "#232427"], ["Aurora Purple", "#9C86C7"]]], ["laptops", "Apple", "MacBook Air 13 M3", 109900, ["8/256 ГБ", "16/512 ГБ", "24/1 ТБ"], "Конфигурация", 25000, 9, [["Midnight", "#2E3642"], ["Starlight", "#E3DCD0"], ["Space Gray", "#7D7E80"]]], ["laptops", "ASUS", "Vivobook 15 OLED", 52900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 7000, 7, [["Quiet Blue", "#3A4A66"], ["Cool Silver", "#C9CCCF"]]], ["laptops", "Lenovo", "IdeaPad Slim 5", 64900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 8000, 6, [["Cloud Grey", "#8E9196"], ["Abyss Blue", "#2D3B55"]]], ["tablets", "Apple", "iPad Air 11 M2", 69900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 12000, 8, [["Space Gray", "#6E6F72"], ["Blue", "#9DB3C9"], ["Purple", "#C8B9D8"]]], ["tablets", "Samsung", "Galaxy Tab S9 FE", 36900, ["128 ГБ", "256 ГБ"], "Память", 6000, 6, [["Gray", "#6F7378"], ["Mint", "#BFE3D3"], ["Lavender", "#CFC4E6"]]], ["tv", "Samsung", "Crystal UHD DU8000", 42900, ["50\"", "55\"", "65\""], "Диагональ", 12000, 8, [["Black", "#1F2022"]]], ["tv", "LG", "OLED evo C4", 129900, ["48\"", "55\""], "Диагональ", 20000, 7, [["Dark Silver", "#3A3B3E"]]], ["tv", "Xiaomi", "TV A Pro 2025", 24900, ["43\"", "50\"", "55\""], "Диагональ", 6000, 7, [["Black", "#1E1F21"]]], ["audio", "Apple", "AirPods Pro 2", 24900, ["USB-C"], "Версия", 0, 9, [["White", "#F4F4F2"]]], ["audio", "Sony", "WH-1000XM5", 32900, ["Стандарт"], "Комплект", 0, 7, [["Black", "#2A2A2C"], ["Silver", "#D9D6CF"], ["Midnight Blue", "#2C3A55"]]], ["audio", "JBL", "Tune 770NC", 9900, ["Стандарт"], "Комплект", 0, 6, [["Black", "#232325"], ["Blue", "#3E63B6"], ["White", "#EDEDEB"]]], ["watches", "Apple", "Watch Series 10", 39900, ["42 мм", "46 мм"], "Размер", 3000, 8, [["Jet Black", "#26272A"], ["Rose Gold", "#E3C3B5"], ["Silver", "#D6D8DA"]]], ["watches", "Samsung", "Galaxy Watch7", 22900, ["40 мм", "44 мм"], "Размер", 2500, 6, [["Green", "#4E5B4C"], ["Cream", "#E8E2D6"], ["Silver", "#C9CBCD"]]], ["appliances", "Samsung", "Холодильник RB38", 59900, ["385 л"], "Объём", 0, 7, [["Нержавейка", "#B9BDC1"], ["Графит", "#5A5D62"], ["Белый", "#F2F2F0"]]], ["appliances", "LG", "Стиральная машина AI DD", 34900, ["7 кг", "9 кг"], "Загрузка", 6000, 7, [["Белый", "#F3F3F1"], ["Графит", "#4D5055"]]], ["appliances", "Dyson", "Пылесос V15 Detect", 54900, ["Absolute"], "Комплектация", 0, 6, [["Yellow/Nickel", "#D8B13A"]]], ["gaming", "Sony", "PlayStation 5 Slim", 46900, ["Digital", "с дисководом"], "Версия", 6000, 9, [["White", "#F2F2F0"]]], ["gaming", "Nintendo", "Switch OLED", 29900, ["64 ГБ"], "Память", 0, 7, [["Neon Red/Blue", "#E60012"], ["White", "#EDEDEB"]]], ["jewelry", "SOKOLOV", "Кольцо с бриллиантом 0,3 кт", 89900, ["16", "16,5", "17", "17,5", "18"], "Размер", 0, 9, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"]]], ["jewelry", "SOKOLOV", "Серьги с бриллиантами", 64900, ["Пара"], "Комплект", 0, 8, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"]]], ["jewelry", "Bereke Gold", "Цепь «Бисмарк» 585", 54900, ["45 см", "50 см", "55 см"], "Длина", 6000, 8, [["Жёлтое золото 585", "#D9AE55"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Bereke Gold", "Обручальные кольца, пара", 39900, ["Подбор размера в салоне"], "Размеры", 0, 7, [["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Pandora", "Браслет Moments с шармами", 14900, ["17 см", "19 см", "21 см"], "Длина", 0, 6, [["Серебро 925", "#CFD3D6"], ["Розовое золото", "#E2A88F"]]], ["gold", "НБКР", "Мерный слиток золота 999,9", 11900, ["1 г", "2 г", "5 г", "10 г"], "Вес", 0, 9, [["Золото 999,9", "#D8B04C"]], [11900, 23400, 57500, 113900]], ["gold", "НБКР", "Мерный слиток серебра 999", 8900, ["50 г", "100 г", "250 г"], "Вес", 0, 6, [["Серебро 999", "#CDD1D5"]], [8900, 16900, 40900]]];
   const CATS = [["phones", "Смартфоны"], ["laptops", "Ноутбуки"], ["tablets", "Планшеты"], ["tv", "Телевизоры"], ["audio", "Наушники и аудио"], ["watches", "Умные часы"], ["appliances", "Бытовая техника"], ["gaming", "Игровые консоли"], ["jewelry", "Ювелирные украшения"], ["gold", "Золото и слитки"]];
@@ -10,7 +10,7 @@ const Mock = (() => {
     users: [{ id: 1, phone: ADMIN, name: 'Администратор Bereke', role: 'admin', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false },
       { id: 2, phone: '+996777123456', name: 'Токтогулов Азамат', role: 'client', credit_limit: 150000, card: 'Элкарт •••• 4821', pin: '', kyc_id: false, kyc_id_back: false, kyc_selfie: false, pw: 'demo:Bereke2026', failed: 0, lockedUntil: 0 }],
     sessions: {}, products: SEED.map((s, i) => ({ id: i + 1, category: s[0], brand: s[1], name: s[2], price: s[3], storages: s[4], option_label: s[5], option_step: s[6], option_prices: s[9] || [], popular: s[7], color_name: s[8][0][0], color_hex: s[8][0][1], colors: s[8].map(([name, hex]) => ({ name, hex })), active: true })),
-    apps: [], insts: [], otp: {},
+    apps: [], insts: [], otp: {}, notifs: [],
   };
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
   const err = (status, detail) => Object.assign(new Error(detail), { status, detail });
@@ -60,6 +60,50 @@ const Mock = (() => {
       status: i.status === 'closed' ? 'Погашена' : 'Активна', schedule: i.payments.map((p) => ({ number: p.number, due_date: p.due_date, amount: p.amount, paid: p.paid })) };
   };
 
+  /* ---------- уведомления и напоминания (зеркало backend/app/notify.py) ---------- */
+  const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const DEF_NS = { push: true, sms: true, days: [3, 1, 0], time: '10:00', autopay: true, status: true, promo: false };
+  const nsOf = (u) => ({ ...DEF_NS, ...(u.ns || {}) });
+  const money = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' сом';
+  const dayLong = (iso) => { const [, m, d] = iso.split('-').map(Number); return `${d} ${MON[m - 1]}`; };
+  const pluralD = (n) => { n = Math.abs(n); return n % 10 === 1 && n % 100 !== 11 ? 'день' : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? 'дня' : 'дней'; };
+  const diffDays = (a, b) => Math.round((Date.UTC(...a.split('-').map((x, i) => (i === 1 ? x - 1 : +x))) - Date.UTC(...b.split('-').map((x, i) => (i === 1 ? x - 1 : +x)))) / 86400000);
+  const isoAdd = (iso, d) => { const [y, m, dd] = iso.split('-').map(Number); return iso2(new Date(Date.UTC(y, m - 1, dd + d))); };
+  const iso2 = (d) => d.toISOString().slice(0, 10);
+  const todayIso = () => iso(new Date());
+  const PAY_KINDS = ['reminder', 'due', 'autopay', 'overdue'];
+  function notify(u, kind, title, body, instId = null, key = null) {
+    if (!db.notifs) db.notifs = [];
+    if (key && db.notifs.some((n) => n.key === key)) return null;
+    const sms = PAY_KINDS.includes(kind) && nsOf(u).sms;
+    const n = { id: (db.notifs.reduce((m, x) => Math.max(m, x.id), 0) + 1), user_id: u.id, kind, title, body, installment_id: instId, key, read: false, sms, created_at: new Date().toISOString() };
+    db.notifs.push(n); return n;
+  }
+  const leftOf = (i) => i.payments.filter((p) => !p.paid).reduce((s, p) => s + p.amount, 0);
+  function generateReminders(today, userId, allowAutopay = true) {
+    const st = { reminder: 0, due: 0, autopay: 0, overdue: 0 };
+    const rows = db.insts.filter((i) => i.status === 'active' && (!userId || i.user_id === userId))
+      .flatMap((i) => i.payments.filter((p) => !p.paid).map((p) => [p, i])).sort((x, y) => x[0].due_date.localeCompare(y[0].due_date));
+    for (const [p, i] of rows) {
+      if (p.paid) continue;
+      const u = db.users.find((x) => x.id === i.user_id), s = nsOf(u), a = db.apps.find((x) => x.id === i.application_id);
+      const days = diffDays(p.due_date, today), head = `${money(p.amount)} по договору ${a.number}`;
+      if (days > 0) {
+        if (s.days.includes(days) && notify(u, 'reminder', `Платёж через ${days} ${pluralD(days)}`, `${head} — ${dayLong(p.due_date)}. ${i.auto_pay ? `Спишем автоматически с карты ${u.card}.` : 'Оплатите в приложении до конца дня платежа.'}`, i.id, `rem:${i.id}:${p.number}:${days}`)) st.reminder++;
+        continue;
+      }
+      if (i.auto_pay && allowAutopay) {
+        p.paid = true; if (i.payments.every((x) => x.paid)) i.status = 'closed';
+        const left = leftOf(i);
+        if (s.autopay && notify(u, 'autopay', 'Автосписание выполнено', `Списано ${money(p.amount)} с карты ${u.card} · договор ${a.number}. ` + (left ? `Осталось ${money(left)}.` : 'Рассрочка полностью погашена!'), i.id, `auto:${i.id}:${p.number}`)) st.autopay++;
+        continue;
+      }
+      if (days === 0) { if (s.days.includes(0) && notify(u, 'due', 'Сегодня день платежа', `${head}. Оплатите в приложении до 23:59, чтобы не было просрочки.`, i.id, `due:${i.id}:${p.number}`)) st.due++; continue; }
+      for (const step of [1, 3, 7]) if (-days >= step && notify(u, 'overdue', `Платёж просрочен на ${step} ${pluralD(step)}`, `${head} (срок был ${dayLong(p.due_date)}). Оплатите сейчас — неустойка 0,1% за каждый день просрочки.`, i.id, `over:${i.id}:${p.number}:${step}`)) st.overdue++;
+    }
+    save(); return st;
+  }
+  const nOut = (n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, installment_id: n.installment_id, read: n.read, sms: n.sms, created_at: n.created_at });
   async function handle(method, url, body, token, isForm) {
     const [path, qs] = url.split('?'); let m;
     const ok = (v) => { save(); return JSON.parse(JSON.stringify(v)); };
@@ -143,7 +187,9 @@ const Mock = (() => {
       const a = { id: db.apps.length + 1, number: `BR-${4901 + db.apps.length}-${String(new Date().getFullYear() % 100).padStart(2, '0')}`, user_id: u.id, product_id: p.id, price: c.price, color, device: `${p.name} ${body.storage}`, storage: body.storage,
         months: c.months, down_pct: c.down_pct, down_amount: c.down_amount, monthly: c.monthly, overpayment: c.overpayment, total: c.total,
         employer: body.employer.trim(), income: body.income, contact: body.contact.trim(), score: pts, score_note: note, status: st, created_at: new Date().toISOString() };
-      db.apps.push(a); return ok(appOut(a));
+      db.apps.push(a);
+      if (st === 'review') notify(u, 'status', 'Заявка на проверке', `Заявка ${a.number} на ${a.device} передана специалисту. Ответим в течение 15 минут.`);
+      return ok(appOut(a));
     }
     if (method === 'GET' && path === '/applications') return ok(db.apps.filter((a) => a.user_id === u.id).reverse().map((a) => appOut(a)));
     if (method === 'POST' && (m = path.match(/^\/applications\/(\d+)\/(sign-code|sign)$/))) {
@@ -155,7 +201,9 @@ const Mock = (() => {
       const fin = Math.round(a.total - a.down_amount), base = Math.round(fin / a.months), start = new Date(), payments = [];
       for (let n = 1; n <= a.months; n++) payments.push({ number: n, due_date: iso(addMonths(start, n)), amount: n < a.months ? base : fin - base * (a.months - 1), paid: false });
       const i = { id: db.insts.length + 1, application_id: a.id, user_id: u.id, status: 'active', auto_pay: true, payments };
-      a.status = 'signed'; db.insts.push(i); return ok(instOut(i));
+      a.status = 'signed'; db.insts.push(i);
+      notify(u, 'contract', `Договор ${a.number} подписан`, `Первый платёж ${money(payments[0].amount)} — ${dayLong(payments[0].due_date)}. Напомним заранее, а в день платежа спишем с карты ${u.card}.`, i.id);
+      return ok(instOut(i));
     }
     if (method === 'GET' && path === '/installments') return ok(db.insts.filter((i) => i.user_id === u.id).reverse().map(instOut));
     if (method === 'POST' && (m = path.match(/^\/installments\/(\d+)\/(pay|pay-early|autopay)$/))) {
@@ -166,8 +214,29 @@ const Mock = (() => {
         const un = i.payments.filter((p) => !p.paid); if (!un.length) throw err(400, 'Рассрочка уже погашена');
         (m[2] === 'pay' ? [un[0]] : un).forEach((p) => (p.paid = true));
         if (i.payments.every((p) => p.paid)) i.status = 'closed';
+        const a = db.apps.find((x) => x.id === i.application_id);
+        if (m[2] === 'pay-early') notify(u, 'closed', 'Рассрочка погашена досрочно', `Внесено ${money(un.reduce((s, p) => s + p.amount, 0))}. Договор ${a.number} закрыт без комиссий и штрафов.`, i.id);
+        else if (i.status === 'closed') notify(u, 'closed', 'Рассрочка полностью погашена', `Договор ${a.number} закрыт. Спасибо, что выбрали Bereke!`, i.id);
+        else { const nn = i.payments.find((p) => !p.paid); notify(u, 'paid', 'Платёж принят', `${money(un[0].amount)} по договору ${a.number}. Следующий платёж ${money(nn.amount)} — ${dayLong(nn.due_date)}. Осталось ${money(leftOf(i))}.`, i.id); }
       }
       return ok(instOut(i));
+    }
+    if (method === 'GET' && path === '/notifications') {
+      generateReminders(todayIso(), u.id);
+      const items = (db.notifs || []).filter((n) => n.user_id === u.id).sort((a, b) => b.id - a.id).slice(0, 100);
+      return ok({ items: items.map(nOut), unread: items.filter((n) => !n.read).length });
+    }
+    if (method === 'POST' && path === '/notifications/read') { (db.notifs || []).forEach((n) => { if (n.user_id === u.id && (!body.ids || body.ids.includes(n.id))) n.read = true; }); return ok({ ok: true }); }
+    if (path === '/me/notify') {
+      if (method === 'PUT') { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(body.time || '')) throw err(422, 'Неверное время'); u.ns = { ...DEF_NS, ...body, days: [...new Set((body.days || []).filter((d) => [0, 1, 2, 3, 5, 7].includes(d)))].sort((a, b) => b - a) }; save(); }
+      return nsOf(u);
+    }
+    if (method === 'POST' && path === '/notifications/simulate') {
+      const shift = { remind3: 3, remind1: 1, due: 0, overdue: -3 }[body.scenario]; if (shift === undefined) throw err(422, 'Неизвестный сценарий');
+      const next = db.insts.filter((i) => i.user_id === u.id && i.status === 'active').flatMap((i) => i.payments.filter((p) => !p.paid)).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+      if (!next) throw err(400, 'Нет предстоящих платежей — оформите рассрочку');
+      const when = isoAdd(next.due_date, -shift);
+      return ok({ date: when, created: generateReminders(when, u.id, body.scenario !== 'overdue') });
     }
     /* admin */
     if (path.startsWith('/admin/')) admin();
@@ -175,13 +244,25 @@ const Mock = (() => {
       const today = iso(new Date()), pays = db.insts.flatMap((i) => i.payments).filter((p) => !p.paid), by = {};
       db.apps.forEach((a) => (by[a.status] = (by[a.status] || 0) + 1));
       const out = pays.reduce((s, p) => s + p.amount, 0), od = pays.filter((p) => p.due_date < today).reduce((s, p) => s + p.amount, 0);
-      return ok({ issued_total: db.apps.filter((a) => a.status === 'signed').reduce((s, a) => s + a.total, 0), applications: by, overdue_amount: od, outstanding: out, npl_pct: out ? Math.round(od / out * 1000) / 10 : 0, products: db.products.filter((p) => p.active).length });
+      return ok({ issued_total: db.apps.filter((a) => a.status === 'signed').reduce((s, a) => s + a.total, 0), applications: by, overdue_amount: od, outstanding: out, npl_pct: out ? Math.round(od / out * 1000) / 10 : 0, products: db.products.filter((p) => p.active).length, notifications: (db.notifs || []).length, sms_sent: (db.notifs || []).filter((n) => n.sms).length });
+    }
+    if (method === 'POST' && path === '/admin/reminders/run') { const when = (body && body.date) || todayIso(); if (!/^\d{4}-\d{2}-\d{2}$/.test(when)) throw err(422, 'Дата в формате ГГГГ-ММ-ДД'); return ok({ date: when, created: generateReminders(when) }); }
+    if (method === 'GET' && path === '/admin/upcoming') {
+      const n = Number(new URLSearchParams(qs || '').get('days') || 14), t = todayIso();
+      return ok(db.insts.filter((i) => i.status === 'active').flatMap((i) => i.payments.filter((p) => !p.paid && diffDays(p.due_date, t) <= n).map((p) => {
+        const a = db.apps.find((x) => x.id === i.application_id), cu = db.users.find((x) => x.id === i.user_id);
+        return { due_date: p.due_date, days: diffDays(p.due_date, t), amount: p.amount, number: a.number, client: cu.name || '—', phone: phoneFmt(cu.phone), auto_pay: i.auto_pay };
+      })).sort((a, b) => a.due_date.localeCompare(b.due_date)));
     }
     if (method === 'GET' && path === '/admin/applications') { const st = new URLSearchParams(qs || '').get('status'); return ok(db.apps.filter((a) => !st || a.status === st).reverse().map((a) => appOut(a, true))); }
     if (method === 'POST' && (m = path.match(/^\/admin\/applications\/(\d+)\/(approve|reject)$/))) {
       const a = db.apps.find((x) => x.id === +m[1]); if (!a) throw err(404, 'Заявка не найдена');
       if (!['review', 'new'].includes(a.status)) throw err(400, 'Заявка уже обработана');
-      a.status = m[2] === 'approve' ? 'approved' : 'rejected'; return ok(appOut(a, true));
+      a.status = m[2] === 'approve' ? 'approved' : 'rejected';
+      const cu = db.users.find((x) => x.id === a.user_id);
+      if (a.status === 'approved') notify(cu, 'status', 'Заявка одобрена', `${a.device}: ${money(a.monthly)} × ${a.months} мес. Подпишите договор в приложении.`);
+      else notify(cu, 'status', 'Заявка отклонена', `К сожалению, по заявке ${a.number} отказ. Попробуйте другую модель или срок.`);
+      return ok(appOut(a, true));
     }
     if (path === '/admin/products') {
       if (method === 'GET') return ok(db.products.map((p) => ({ ...p, colors: colorsOf(p) })));

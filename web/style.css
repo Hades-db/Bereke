@@ -542,3 +542,44 @@ html[data-theme="dark"] .th svg, html[data-theme="dark"] .limit-hero ~ * .art sv
 .about-head .wordmark { font-size: 26px; }
 .aw { min-height: 100%; display: flex; flex-direction: column; }
 .aw > * { flex: 1; }
+
+/* ================= notifications ================= */
+.nbtn .bell-cnt { position: absolute; top: 2px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid var(--surface); }
+.push-banner { position: absolute; left: 10px; right: 10px; top: 8px; z-index: 70; display: flex; gap: 10px; padding: 11px 12px; border-radius: 18px; cursor: pointer;
+  background: rgba(250,250,250,.86); backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); color: #15171A;
+  box-shadow: 0 12px 30px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); transform: translateY(-130%); transition: transform .38s cubic-bezier(.2,.9,.25,1.1); }
+html[data-theme="dark"] .push-banner { background: rgba(44,48,53,.88); color: #ECEFF1; }
+.push-banner.show { transform: none; }
+.pb-app { width: 38px; height: 38px; border-radius: 9px; background: linear-gradient(135deg, #2BB884, #168A5E); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.pb-main { flex: 1; min-width: 0; }
+.pb-top { display: flex; justify-content: space-between; font-size: 11px; opacity: .6; letter-spacing: .03em; }
+.pb-top b { font-weight: 600; }
+.pb-t { font-size: 14px; font-weight: 600; margin-top: 1px; }
+.pb-b { font-size: 13px; line-height: 1.35; opacity: .85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.n-group { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 6px 4px 8px; }
+.n-item { align-items: flex-start; }
+.n-item.unread { background: var(--brand-50); }
+.n-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.sms-tag { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); letter-spacing: .04em; }
+.udot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); display: block; }
+.remind-card { display: flex; gap: 12px; align-items: center; border-radius: 14px; padding: 14px; margin-bottom: 12px; border: 1px solid; }
+.remind-card .rc-ico { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.remind-card .rc-t { font-weight: 700; font-size: 15px; }
+.remind-card .rc-s { font-size: 13px; margin-top: 2px; }
+.remind-card .rc-d { font-size: 11.5px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.remind-card.soon { background: var(--accent-50); border-color: rgba(217,119,6,.25); }
+.remind-card.soon .rc-ico { background: rgba(245,158,11,.18); color: var(--amber-ink); }
+.remind-card.today { background: var(--brand-50); border-color: var(--brand-100); }
+.remind-card.today .rc-ico { background: var(--brand); color: #fff; }
+.remind-card.late { background: var(--danger-50); border-color: rgba(224,72,72,.3); }
+.remind-card.late .rc-ico { background: var(--danger); color: #fff; }
+.remind-card.late .rc-t { color: var(--danger); }
+.btn-danger-solid { background: var(--danger); color: #fff; }
+.remind-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin-bottom: 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; text-align: left; color: var(--ink-2); }
+.remind-row .ic { color: var(--brand); }
+.remind-row b { color: var(--brand); font-weight: 600; font-size: 12.5px; }
+.demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.demo-grid .btn { width: 100%; }
+.demo-card { border-style: dashed; }
+.sim-chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 10px; border-radius: 8px; background: var(--accent-50); color: var(--amber-ink); font-size: 12px; font-weight: 600; }
+.sim-chip button { color: var(--brand); font-weight: 700; font-size: 12px; margin-left: 4px; }
