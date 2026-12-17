@@ -1,0 +1,253 @@
+"""Выдача товара по одноразовому QR продавца и акт приёма-передачи.
+
+Порядок: покупатель выбирает кредитора и подписывает договор → статус «Ждёт получения» (72 часа, долга нет,
+деньги продавцу не перечисляются) → в магазине продавец вводит IMEI/серийный номер и показывает QR, живущий 3 минуты →
+покупатель сканирует QR, проверяет акт и подписывает его кодом из SMS → договор активен, график от даты выдачи.
+Доказательства (время, геолокация с согласия, устройство, IP, IMEI, фото) хранятся вместе с SHA-256 акта.
+"""
+import hashlib
+import json
+import random
+import re
+import secrets
+import uuid
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session as DB
+
+from . import notify as N
+from . import lenders as LND
+from . import services
+from .db import get_db
+from .main import (current_user, application_out, installment_out, check_otp, create_otp, own_application, fmt_phone,
+                   DEV_MODE, UPLOAD_DIR)
+from .models import utcnow, User, Application, Installment, Payment, Handover, Seller
+from .seller import seller_user
+
+router = APIRouter(prefix="/api")
+QR_TTL = timedelta(minutes=3)
+HANDOVER_WINDOW = timedelta(hours=72)
+QR_PREFIX = "BRK1:"
+
+
+def expire_awaiting(db: DB):
+    """Не выданные за 72 часа договоры отменяются: долга у покупателя нет, деньги продавцу не уходят."""
+    now = utcnow()
+    for a in db.scalars(select(Application).where(Application.status == "awaiting", Application.handover_deadline < now)):
+        a.status = "canceled"
+        N.notify(db, a.user, "status", f"Договор {a.number} отменён", f"Товар {a.device} не был выдан в течение 72 часов. Рассрочка не начиналась, платить ничего не нужно.")
+    db.commit()
+
+
+def luhn(d: str) -> bool:
+    s = 0
+    for i, ch in enumerate(reversed(d)):
+        n = int(ch) * (2 if i % 2 else 1)
+        s += n - 9 if n > 9 else n
+    return s % 10 == 0
+
+
+def check_serial(category: str, value: str) -> str:
+    v = re.sub(r"[\s-]", "", value or "").upper()
+    if category == "phones":
+        if not re.fullmatch(r"\d{15}", v) or not luhn(v):
+            raise HTTPException(422, "IMEI — 15 цифр (набрать *#06# на телефоне или посмотреть на коробке)")
+    elif not re.fullmatch(r"[A-Z0-9]{4,30}", v):
+        raise HTTPException(422, "Укажите серийный номер или артикул изделия (от 4 символов)")
+    return v
+
+
+def act_text(a: Application, h: Handover) -> str:
+    u, s, lender = a.user, db_seller(a), LND.lender_info(a.lender) or {"name": "—"}
+    what = "IMEI" if a.product.category == "phones" else "Серийный номер / артикул"
+    return (f"АКТ ПРИЁМА-ПЕРЕДАЧИ ТОВАРА к договору рассрочки № {a.number}. "
+            f"Продавец: {s.legal_name}, магазин «{s.name}», ИНН {s.inn}, {s.address}. "
+            f"Покупатель: {u.name}, ПИН {u.pin}, ID-карта {u.passport}, тел. {fmt_phone(u.phone)}. "
+            f"Кредитор: {lender['name']}. Товар: {a.device}, {a.color}; {what}: {h.imei}. Стоимость {a.price} сом, "
+            f"первый взнос {a.down_amount} сом, сумма рассрочки {round(a.total - a.down_amount)} сом, {a.months} платежей по {round(a.monthly)} сом. "
+            f"Покупатель подтверждает, что получил указанный товар, проверил комплектность, внешний вид и работоспособность "
+            f"и претензий не имеет. Акт подписан простой электронной подписью (код из SMS) после сканирования одноразового QR-кода продавца.")
+
+
+def db_seller(a: Application) -> Seller:
+    return a.product.seller
+
+
+def act_out(h: Handover, extra: dict | None = None) -> dict:
+    a = h.application if hasattr(h, "application") else None
+    return {"handover_id": h.id, "application": application_out(a), "imei": h.imei, "is_imei": a.product.category == "phones",
+            "photo": bool(h.photo), "act_text": h.act_text, "expires_at": h.expires_at.isoformat() + "Z", **(extra or {})}
+
+
+# ---------- покупатель ----------
+@router.post("/applications/{app_id}/cancel")
+def cancel_application(app_id: int, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    a = own_application(db, user, app_id)
+    if a.status not in ("offers", "approved", "awaiting"):
+        raise HTTPException(400, "Эту заявку уже нельзя отменить")
+    a.status = "canceled"
+    db.commit()
+    return application_out(a)
+
+
+class ScanIn(BaseModel):
+    payload: str | None = None  # текст QR
+    code: str | None = None  # 6 цифр под QR, если камера недоступна
+
+
+def find_handover(db: DB, user: User, body: ScanIn) -> Handover:
+    expire_awaiting(db)
+    h = None
+    if body.payload:
+        p = body.payload.strip()
+        if not p.startswith(QR_PREFIX):
+            raise HTTPException(400, "Это не QR выдачи товара Bereke")
+        h = db.scalars(select(Handover).where(Handover.token == p[len(QR_PREFIX):])).first()
+    elif body.code and re.fullmatch(r"\d{6}", body.code.strip()):
+        mine = select(Application.id).where(Application.user_id == user.id, Application.status == "awaiting")
+        h = db.scalars(select(Handover).where(Handover.code == body.code.strip(), Handover.application_id.in_(mine),
+                                              Handover.status.in_(("pending", "scanned"))).order_by(Handover.id.desc())).first()
+    if not h:
+        raise HTTPException(404, "Код не найден. Попросите продавца показать QR заново")
+    a = db.get(Application, h.application_id)
+    if a.user_id != user.id:
+        raise HTTPException(403, "Этот QR оформлен на другого покупателя")
+    if a.status != "awaiting":
+        raise HTTPException(400, "Товар по этому договору уже выдан или договор отменён")
+    if h.status == "confirmed":
+        raise HTTPException(400, "Товар уже выдан")
+    if h.expires_at < utcnow() or h.status == "expired":
+        h.status = "expired"
+        db.commit()
+        raise HTTPException(400, "QR-код устарел — попросите продавца показать новый")
+    h.application = a
+    return h
+
+
+@router.post("/handover/scan")
+def scan(body: ScanIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    h = find_handover(db, user, body)
+    h.status, h.scanned_at = "scanned", utcnow()
+    h.act_text = act_text(h.application, h)
+    db.commit()
+    code = create_otp(db, user.phone, f"act:{h.id}")
+    return act_out(h, {"phone": fmt_phone(user.phone), **({"dev_code": code} if DEV_MODE else {})})
+
+
+class GeoIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    accuracy: float | None = None
+
+
+class ConfirmActIn(BaseModel):
+    code: str
+    agree: bool
+    geo: GeoIn | None = None
+
+
+@router.post("/handover/{hid}/confirm")
+def confirm(hid: int, body: ConfirmActIn, request: Request, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    h = db.get(Handover, hid)
+    if not h:
+        raise HTTPException(404, "Выдача не найдена")
+    a = db.get(Application, h.application_id)
+    if a.user_id != user.id:
+        raise HTTPException(403, "Этот акт оформлен на другого покупателя")
+    if h.status != "scanned" or a.status != "awaiting":
+        raise HTTPException(400, "Сначала отсканируйте QR продавца")
+    if not body.agree:
+        raise HTTPException(422, "Подтвердите, что товар получен и проверен")
+    check_otp(db, user.phone, f"act:{h.id}", body.code.strip())
+    now = utcnow()
+    evidence = {"confirmed_at": now.isoformat() + "Z", "scanned_at": h.scanned_at.isoformat() + "Z", "geo": body.geo.model_dump() if body.geo else None,
+                "device": request.headers.get("user-agent", "")[:200], "ip": request.client.host if request.client else "",
+                "phone": fmt_phone(user.phone), "imei": h.imei, "photo": bool(h.photo)}
+    h.status, h.confirmed_at, h.evidence = "confirmed", now, evidence
+    h.act_hash = hashlib.sha256((h.act_text + json.dumps(evidence, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
+    inst = Installment(application_id=a.id, user_id=user.id)
+    for row in services.build_schedule(date.today(), a.months, a.total, a.down_amount):
+        inst.payments.append(Payment(**row))
+    a.status, a.handed_at = "signed", now
+    db.add(inst)
+    db.flush()
+    first = inst.payments[0]
+    N.notify(db, user, "contract", "Товар получен — рассрочка активна",
+             f"{a.device}: акт по договору {a.number} подписан. Первый платёж {N.money(first.amount)} — {N.day_long(first.due_date)}, спишем с карты {user.card}.", inst.id)
+    db.commit()
+    return installment_out(inst)
+
+
+# ---------- продавец ----------
+def buyer_short(u: User) -> str:
+    parts = (u.name or "").split()
+    return f"{parts[1]} {parts[0][0]}." if len(parts) >= 2 else (parts[0] if parts else "Покупатель")
+
+
+@router.get("/seller/orders")
+def orders(user: User = Depends(seller_user), db: DB = Depends(get_db)):
+    expire_awaiting(db)
+    wait = db.scalars(select(Application).where(Application.seller_id == user.seller_id, Application.status == "awaiting").order_by(Application.id))
+    done = db.scalars(select(Application).where(Application.seller_id == user.seller_id, Application.handed_at.is_not(None)).order_by(Application.handed_at.desc()).limit(10))
+    imei = {h.application_id: h.imei for h in db.scalars(select(Handover).where(Handover.seller_id == user.seller_id, Handover.status == "confirmed"))}
+    row = lambda a: {"id": a.id, "number": a.number, "device": a.device, "color": a.color, "category": a.product.category, "buyer": buyer_short(a.user),
+                     "price": a.price, "down": a.down_amount, "lender": (LND.lender_info(a.lender) or {}).get("name", ""),
+                     "deadline": a.handover_deadline.isoformat() + "Z" if a.handover_deadline else None,
+                     "handed_at": a.handed_at.isoformat() + "Z" if a.handed_at else None, "imei": imei.get(a.id, "")}
+    return {"awaiting": [row(a) for a in wait], "handed": [row(a) for a in done]}
+
+
+class HandoverIn(BaseModel):
+    imei: str
+
+
+@router.post("/seller/orders/{app_id}/handover")
+def start_handover(app_id: int, body: HandoverIn, user: User = Depends(seller_user), db: DB = Depends(get_db)):
+    expire_awaiting(db)
+    a = db.get(Application, app_id)
+    if not a or a.seller_id != user.seller_id:
+        raise HTTPException(404, "Заказ не найден")
+    if a.status != "awaiting":
+        raise HTTPException(400, "Заказ уже выдан или отменён")
+    imei = check_serial(a.product.category, body.imei)
+    for old in db.scalars(select(Handover).where(Handover.application_id == a.id, Handover.status.in_(("pending", "scanned")))):
+        old.status = "expired"
+    pending = set(db.scalars(select(Handover.code).where(Handover.status.in_(("pending", "scanned")))))
+    code = next(c for c in (f"{random.randint(0, 999999):06d}" for _ in range(100)) if c not in pending)
+    h = Handover(application_id=a.id, seller_id=user.seller_id, imei=imei, token=secrets.token_urlsafe(18), code=code, expires_at=utcnow() + QR_TTL)
+    db.add(h)
+    db.commit()
+    return {"id": h.id, "payload": QR_PREFIX + h.token, "code": h.code, "expires_at": h.expires_at.isoformat() + "Z", "ttl": int(QR_TTL.total_seconds()), "status": h.status}
+
+
+def own_handover(db: DB, user: User, hid: int) -> Handover:
+    h = db.get(Handover, hid)
+    if not h or h.seller_id != user.seller_id:
+        raise HTTPException(404, "Выдача не найдена")
+    if h.status in ("pending", "scanned") and h.expires_at < utcnow():
+        h.status = "expired"
+        db.commit()
+    return h
+
+
+@router.get("/seller/handovers/{hid}")
+def handover_status(hid: int, user: User = Depends(seller_user), db: DB = Depends(get_db)):
+    h = own_handover(db, user, hid)
+    return {"id": h.id, "status": h.status, "imei": h.imei, "photo": bool(h.photo)}
+
+
+@router.post("/seller/handovers/{hid}/photo")
+async def handover_photo(hid: int, file: UploadFile = File(...), user: User = Depends(seller_user), db: DB = Depends(get_db)):
+    h = own_handover(db, user, hid)
+    data = await file.read()
+    if not data or len(data) > 8 * 1024 * 1024 or not (file.content_type or "").startswith("image/"):
+        raise HTTPException(400, "Нужно фото до 8 МБ")
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    path = UPLOAD_DIR / f"handover-{h.id}-{uuid.uuid4().hex[:8]}"
+    path.write_bytes(data)
+    h.photo = str(path)
+    db.commit()
+    return {"id": h.id, "photo": True}

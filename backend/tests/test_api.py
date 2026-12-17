@@ -64,9 +64,22 @@ def apply(c, h, name="iPhone 15", months=12, down=0, choose=True):
     return a
 
 
+IMEI = "490154203237518"  # корректный IMEI (контрольная сумма Луна)
+
+
+def handover(c, h, a, seller_phone="+996 555 100 101", serial=IMEI):
+    """Выдача в магазине: продавец показывает QR, покупатель сканирует и подписывает акт."""
+    sh = login(c, seller_phone)
+    qr = c.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": serial}, headers=sh).json()
+    act = c.post("/api/handover/scan", json={"payload": qr["payload"]}, headers=h).json()
+    return c.post(f"/api/handover/{act['handover_id']}/confirm", json={"code": act["dev_code"], "agree": True, "geo": {"lat": 42.87, "lng": 74.59, "accuracy": 20}}, headers=h).json()
+
+
 def sign(c, h, a):
     code = c.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
-    return c.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    a = c.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    assert a["status"] == "awaiting"
+    return handover(c, h, a)
 
 
 def test_calc_rules():
@@ -134,9 +147,11 @@ def test_full_flow(client):
     code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
     wrong = "0000" if code != "0000" else "1111"
     assert client.post(f"/api/applications/{a['id']}/sign", json={"code": wrong}, headers=h).status_code == 400
-    inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    a = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    assert a["status"] == "awaiting" and a["handover_deadline"] and client.get("/api/installments", headers=h).json() == []  # до выдачи долга нет
+    inst = handover(client, h, a)
     assert inst["months_total"] == 12 and inst["months_paid"] == 0 and inst["product"]["id"] == pid
-    assert inst["remaining"] == pick["total"]
+    assert inst["remaining"] == pick["total"] - a["down_amount"]
 
     # another user can't touch it
     h2 = login(client, "+996 700 999 888")
@@ -253,7 +268,7 @@ def test_notifications_and_reminders(client):
     assert client.post("/api/notifications/simulate", json={"scenario": "remind3"}, headers=h).status_code == 400
     inst = sign(client, h, apply(client, h, months=3))
     feed = client.get("/api/notifications", headers=h).json()
-    assert feed["unread"] == 2 and feed["items"][0]["kind"] == "contract" and feed["items"][1]["title"].startswith("Одобрили")
+    assert feed["unread"] == 3 and feed["items"][0]["title"] == "Товар получен — рассрочка активна" and feed["items"][2]["title"].startswith("Одобрили")
     # напоминание за 3 дня, повтор не дублирует
     r = client.post("/api/notifications/simulate", json={"scenario": "remind3"}, headers=h).json()
     assert r["created"]["reminder"] == 1
@@ -425,3 +440,53 @@ def test_seller_cabinet(client):
     s = client.post("/api/owner/sellers", json={"name": "Смарт Плюс", "phone": "+996 555 200 300", "contact": "Айбек"}, headers=oh).json()
     assert client.get("/api/seller/me", headers=login(client, "+996 555 200 300")).json()["status"] == "pending"
     assert client.post("/api/owner/sellers", json={"name": "Дубль", "phone": "+996 777 123 456"}, headers=oh).status_code == 409
+
+
+def test_handover_by_seller_qr(client):
+    h = verified(client, "+996 700 321 654")
+    a = apply(client, h)
+    code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
+    a = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    sh = login(client, "+996 555 100 101")
+    orders = client.get("/api/seller/orders", headers=sh).json()
+    assert any(o["id"] == a["id"] and o["buyer"].endswith(".") for o in orders["awaiting"])
+    other_seller = login(client, "+996 555 100 103")
+    assert client.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": IMEI}, headers=other_seller).status_code == 404
+    assert client.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": "490154203237519"}, headers=sh).status_code == 422  # не проходит Луна
+    qr = client.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": "4901 5420 3237 518"}, headers=sh).json()
+    assert qr["payload"].startswith("BRK1:") and len(qr["code"]) == 6 and qr["ttl"] == 180
+    assert client.post(f"/api/seller/handovers/{qr['id']}/photo", files=IMG(), headers=sh).json()["photo"]
+    # чужой покупатель не может отсканировать, мусорный QR не принимается, подписать без скана нельзя
+    stranger = verified(client, "+996 700 321 655")
+    assert client.post("/api/handover/scan", json={"payload": qr["payload"]}, headers=stranger).status_code == 403
+    assert client.post("/api/handover/scan", json={"code": qr["code"]}, headers=stranger).status_code == 404
+    assert client.post("/api/handover/scan", json={"payload": "https://example.com"}, headers=h).status_code == 400
+    assert client.post(f"/api/handover/{qr['id']}/confirm", json={"code": "1234", "agree": True}, headers=h).status_code == 400
+    # ручной ввод 6 цифр, акт с IMEI и продавцом
+    act = client.post("/api/handover/scan", json={"code": qr["code"]}, headers=h).json()
+    assert "490154203237518" in act["act_text"] and "ОсОО «Ай Стор Азия»" in act["act_text"] and act["is_imei"]
+    assert client.post(f"/api/handover/{act['handover_id']}/confirm", json={"code": act["dev_code"], "agree": False}, headers=h).status_code == 422
+    inst = client.post(f"/api/handover/{act['handover_id']}/confirm", json={"code": act["dev_code"], "agree": True, "geo": {"lat": 42.87, "lng": 74.59}}, headers=h).json()
+    assert inst["months_paid"] == 0 and client.get(f"/api/seller/handovers/{qr['id']}", headers=sh).json()["status"] == "confirmed"
+    assert client.post("/api/handover/scan", json={"payload": qr["payload"]}, headers=h).status_code == 400  # повторно нельзя
+    assert any(o["id"] == a["id"] and o["imei"] == IMEI for o in client.get("/api/seller/orders", headers=sh).json()["handed"])
+    # пакет доказательств для владельца
+    ev = client.get(f"/api/owner/acts/{a['id']}", headers=owner_login(client)).json()
+    assert len(ev["act_hash"]) == 64 and ev["evidence"]["geo"]["lat"] == 42.87 and ev["evidence"]["imei"] == IMEI and ev["photo"]
+    # отказ от покупки до выдачи и автоотмена через 72 часа
+    a2 = apply(client, h, months=6)
+    code = client.post(f"/api/applications/{a2['id']}/sign-code", headers=h).json()["dev_code"]
+    a2 = client.post(f"/api/applications/{a2['id']}/sign", json={"code": code}, headers=h).json()
+    assert client.post(f"/api/applications/{a2['id']}/cancel", headers=h).json()["status"] == "canceled"
+    a3 = apply(client, h, months=3)
+    code = client.post(f"/api/applications/{a3['id']}/sign-code", headers=h).json()["dev_code"]
+    client.post(f"/api/applications/{a3['id']}/sign", json={"code": code}, headers=h)
+    from app.db import SessionLocal
+    from app.models import Application
+    from datetime import datetime, timedelta
+    with SessionLocal() as db:
+        db.get(Application, a3["id"]).handover_deadline = datetime.utcnow() - timedelta(minutes=1)
+        db.commit()
+    st = {x["id"]: x["status"] for x in client.get("/api/applications", headers=h).json()}
+    assert st[a3["id"]] == "canceled"
+    assert client.post(f"/api/seller/orders/{a3['id']}/handover", json={"imei": IMEI}, headers=sh).status_code == 400

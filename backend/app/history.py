@@ -101,6 +101,7 @@ def load(db: DB, path: Path, today: date | None = None) -> bool:
             continue
         owed_by_seller.setdefault(seller.id, []).append((day, c["price"] - c["down_amount"] - services.commission(c["price"], seller.commission_pct)))
         inst = Installment(application_id=a.id, user_id=u.id, auto_pay=bool(auto), created_at=a.created_at + timedelta(minutes=20))
+        a.handed_at = inst.created_at
         rows = services.build_schedule(day, months, c["total"], c["down_amount"])
         for r in rows:
             inst.payments.append(Payment(**r))

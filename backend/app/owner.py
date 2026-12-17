@@ -14,7 +14,7 @@ from . import payments as P
 from . import services
 from .db import get_db
 from .main import current_user, fmt_phone, norm_phone, kyc_done, CATEGORIES
-from .models import utcnow, User, Session, Seller, Payout, Product, Application, Installment, Payment, Transaction
+from .models import utcnow, User, Session, Seller, Payout, Product, Application, Installment, Payment, Transaction, Handover
 
 router = APIRouter(prefix="/api/owner")
 
@@ -48,6 +48,7 @@ def dataset(_: User = Depends(owner_user), db: DB = Depends(get_db)):
     app_of_inst = {i.id: i.application_id for i in insts.values()}
     pays = db.execute(select(Payment.installment_id, Payment.number, Payment.due_date, Payment.amount, Payment.paid_at)
                       .order_by(Payment.installment_id, Payment.number)).all()
+    acts = {h.application_id: h for h in db.scalars(select(Handover).where(Handover.status == "confirmed"))}
     txs = list(db.scalars(select(Transaction).where(Transaction.status.in_(("success", "declined"))).order_by(Transaction.id)))
     return {
         "generated_at": iso(utcnow()),
@@ -63,7 +64,8 @@ def dataset(_: User = Depends(owner_user), db: DB = Depends(get_db)):
         "apps": [{"id": a.id, "number": a.number, "user_id": a.user_id, "product_id": a.product_id, "seller_id": a.seller_id,
                   "category": products[a.product_id].category, "device": a.device, "price": a.price, "down": a.down_amount,
                   "total": round(a.total), "months": a.months, "overpayment": round(a.overpayment), "commission_pct": a.commission_pct,
-                  "status": a.status, "created_at": iso(a.created_at), "demo": a.demo,
+                  "status": a.status, "created_at": iso(a.created_at), "demo": a.demo, "handed_at": iso(a.handed_at),
+                  "act": ({"imei": h.imei, "geo": bool((h.evidence or {}).get("geo")), "photo": bool(h.photo)} if (h := acts.get(a.id)) else None),
                   "inst": ({"id": i.id, "created_at": iso(i.created_at), "auto_pay": i.auto_pay, "status": i.status}
                            if (i := insts.get(a.id)) else None)} for a in apps],
         # [id заявки, № платежа, срок, сумма, когда оплачен]
@@ -173,3 +175,14 @@ def payout(sid: int, _: User = Depends(owner_user), db: DB = Depends(get_db)):
     db.add(p)
     db.commit()
     return payout_out(p)
+
+
+@router.get("/acts/{app_id}")
+def act(app_id: int, _: User = Depends(owner_user), db: DB = Depends(get_db)):
+    """Пакет доказательств выдачи товара: текст акта, время, геолокация, устройство, IP, IMEI и хеш."""
+    h = db.scalars(select(Handover).where(Handover.application_id == app_id, Handover.status == "confirmed")).first()
+    if not h:
+        raise HTTPException(404, "Акт выдачи не найден")
+    a = db.get(Application, app_id)
+    return {"number": a.number, "act_text": h.act_text, "act_hash": h.act_hash, "evidence": h.evidence, "imei": h.imei, "photo": bool(h.photo),
+            "seller": a.product.seller.name if a.product.seller else "", "buyer": a.user.name, "created_at": iso(h.created_at)}

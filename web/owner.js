@@ -352,7 +352,7 @@ function userDrawer(u) {
     <div class="o-kv"><div><span>ПИН</span><b class="num">${esc(u.pin || '—')}</b></div><div><span>KYC (ID + селфи)</span><b>${u.kyc ? 'Пройден' : 'Не пройден'}</b></div><div><span>Карта для автосписания</span><b>${esc(u.card || '—')}</b></div>
       <div><span>Кредитный лимит</span><b><span class="o-inline"><input class="input" id="ulim" type="number" step="10000" value="${u.credit_limit}"><button class="btn btn-outline btn-sm" onclick="saveLimit(${u.id})">Сохранить</button></span></b></div></div>
     <div class="dr-sec">Договоры · ${u.apps.length}</div>
-    ${u.apps.slice().reverse().map((a) => `<div class="dr-row"><div><b>${esc(a.device)}</b><div class="sub">${esc(a.number)} · ${a.seller ? esc(a.seller.name) : '—'} · ${dstr(a.created)}</div></div><div class="r">${a.inst ? `<b class="num">${som(a.total)}</b><div class="sub">${a.inst.status === 'closed' ? 'погашен' : `оплачено ${a.pays.filter((p) => p.paidAt).length} из ${a.pays.length}`}${a.overdue ? ` · <span class="red">просрочка ${a.late} дн.</span>` : ''}</div>` : `<span class="badge ${a.status === 'rejected' ? 'badge-red' : 'badge-amber'}">${{ review: 'На проверке', approved: 'Банк выбран', offers: 'Ждёт выбора банка', rejected: 'Отказ', new: 'Новая' }[a.status]}</span>`}</div></div>`).join('') || '<div class="o-empty">Заявок нет</div>'}
+    ${u.apps.slice().reverse().map((a) => `<div class="dr-row"><div><b>${esc(a.device)}</b><div class="sub">${esc(a.number)} · ${a.seller ? esc(a.seller.name) : '—'} · ${dstr(a.created)}</div></div><div class="r">${a.inst ? `<b class="num">${som(a.total)}</b><div class="sub">${a.inst.status === 'closed' ? 'погашен' : `оплачено ${a.pays.filter((p) => p.paidAt).length} из ${a.pays.length}`}${a.overdue ? ` · <span class="red">просрочка ${a.late} дн.</span>` : ''}</div>${a.act ? `<button class="o-actbtn" onclick="openAct(${a.id})">${I('doc', 13, 2)}Акт выдачи · ${esc(a.act.imei)}</button>` : ''}` : `<span class="badge ${a.status === 'rejected' ? 'badge-red' : a.status === 'canceled' ? 'badge-gray' : 'badge-amber'}">${{ review: 'На проверке', approved: 'Банк выбран', offers: 'Ждёт выбора банка', awaiting: 'Ждёт выдачи', canceled: 'Отменена', rejected: 'Отказ', new: 'Новая' }[a.status]}</span>`}</div></div>`).join('') || '<div class="o-empty">Заявок нет</div>'}
     <div class="dr-sec">Последние операции</div>
     ${txs.map((t) => `<div class="dr-row"><div><b>${KIND[t.kind]}</b><div class="sub">${dtstr(t.at)} · ${esc(t.card || '—')}${t.status === 'declined' ? ' · ' + esc(t.reason) : ''}</div></div><div class="r num ${t.status === 'declined' ? 'muted' : ''}">${t.status === 'declined' ? 'отказ' : som(t.amount)}</div></div>`).join('') || '<div class="o-empty">Операций нет</div>'}
     <div class="dr-act">${u.blocked ? `<button class="btn btn-primary" onclick="blockUser(${u.id},false)">Разблокировать</button>` : `<button class="btn btn-danger-solid" onclick="blockUser(${u.id},true)">Заблокировать доступ</button>`}
@@ -450,7 +450,7 @@ function staffView() {
 }
 
 /* ---------- заявки (модерация) ---------- */
-const AST = { offers: ['Ждёт выбора банка', 'badge-amber'], review: ['На проверке', 'badge-amber'], approved: ['Одобрено', 'badge-green'], signed: ['Подписано', 'badge-green'], rejected: ['Отказ', 'badge-red'], new: ['Новая', 'badge-gray'] };
+const AST = { awaiting: ['Ждёт получения товара', 'badge-amber'], canceled: ['Отменена', 'badge-gray'], offers: ['Ждёт выбора банка', 'badge-amber'], review: ['На проверке', 'badge-amber'], approved: ['Одобрено', 'badge-green'], signed: ['Подписано', 'badge-green'], rejected: ['Отказ', 'badge-red'], new: ['Новая', 'badge-gray'] };
 const scoreColor = (v) => v >= 60 ? 'background:var(--brand-50);color:var(--brand-700)' : v >= 30 ? 'background:var(--accent-50);color:var(--amber-ink)' : 'background:var(--danger-50);color:var(--danger)';
 async function extra(key, fn) {
   if (O.extra && O.extra.key === key) return O.extra.data;
@@ -463,7 +463,7 @@ function appsView() {
   const data = O.extra && O.extra.key === 'apps:' + O.af ? O.extra.data : (extra('apps:' + O.af, () => API.get('/admin/applications' + (O.af === 'all' ? '' : '?status=' + O.af))), null);
   const cnt = (st) => (st === 'all' ? M.apps.length : M.apps.filter((a) => a.status === st).length), q = O.q.trim().toLowerCase();
   const list = Array.isArray(data) ? data.filter((a) => !q || a.number.toLowerCase().includes(q) || a.client.toLowerCase().includes(q) || a.device.toLowerCase().includes(q)) : [];
-  return `<div class="card"><div class="card-head o-wrapc"><div class="chips">${[['review', 'На проверке'], ['offers', 'Ждут выбора банка'], ['approved', 'Банк выбран, ждут подписи'], ['signed', 'Подписано'], ['rejected', 'Отказ'], ['all', 'Все']].map(([id, n]) => `<button class="${O.af === id ? 'on' : ''}" onclick="O.af='${id}';O.limit=50;view()">${n} <span>${cnt(id)}</span></button>`).join('')}</div>
+  return `<div class="card"><div class="card-head o-wrapc"><div class="chips">${[['review', 'На проверке'], ['offers', 'Ждут выбора банка'], ['awaiting', 'Ждут выдачи товара'], ['approved', 'Банк выбран, ждут подписи'], ['signed', 'Подписано'], ['rejected', 'Отказ'], ['all', 'Все']].map(([id, n]) => `<button class="${O.af === id ? 'on' : ''}" onclick="O.af='${id}';O.limit=50;view()">${n} <span>${cnt(id)}</span></button>`).join('')}</div>
     <div class="o-search">${I('search', 16)}<input id="q" placeholder="Клиент, договор или товар" value="${esc(O.q)}" oninput="O.q=this.value;rerenderKeep('q')"></div></div>
     ${data && data.error ? `<div class="err">${esc(data.error)}</div>` : ''}
     <div class="table-wrap"><table><tr><th>Заявка</th><th>Клиент</th><th>Товар и условия</th><th class="r">Сумма</th><th>Скоринг</th><th>KYC</th><th>Статус</th><th></th></tr>
@@ -513,3 +513,23 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
 if (!TABS.some((x) => x[0] === O.tab)) O.tab = 'dash';
 load();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- акт выдачи: пакет доказательств для споров ---------- */
+async function openAct(appId) {
+  const w = window.open('', '_blank', 'width=760,height=900'); if (!w) return toast('Разрешите всплывающие окна', true);
+  w.document.write('<p style="font-family:system-ui;padding:20px">Загружаем акт…</p>');
+  try {
+    const r = await API.get('/owner/acts/' + appId), e = r.evidence || {}, g = e.geo;
+    const row = (k, v) => `<tr><td>${k}</td><td>${v}</td></tr>`;
+    w.document.open(); w.document.write(`<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Акт выдачи ${esc(r.number)}</title><style>body{font-family:system-ui,sans-serif;color:#15171A;padding:28px;max-width:720px;margin:auto;font-size:14px;line-height:1.5}h1{font-size:20px}table{width:100%;border-collapse:collapse;margin:14px 0}td{border:1px solid #ddd;padding:7px 10px;vertical-align:top}td:first-child{width:38%;color:#555}code{font-size:12px;word-break:break-all}.n{color:#666;font-size:12px}</style></head><body>
+      <h1>Акт приёма-передачи · договор ${esc(r.number)}</h1><p>${esc(r.act_text)}</p>
+      <h2 style="font-size:16px">Доказательства подписания</h2><table>
+      ${row('Покупатель', esc(r.buyer) + ', тел. ' + esc(e.phone || ''))}${row('Продавец', esc(r.seller))}${row('IMEI / серийный номер', esc(r.imei))}
+      ${row('QR создан продавцом', new Date(r.created_at).toLocaleString('ru-RU'))}${row('QR отсканирован покупателем', e.scanned_at ? new Date(e.scanned_at).toLocaleString('ru-RU') : '—')}${row('Акт подписан (код из SMS)', e.confirmed_at ? new Date(e.confirmed_at).toLocaleString('ru-RU') : '—')}
+      ${row('Геолокация покупателя', g ? `${g.lat}, ${g.lng}${g.accuracy ? ' (±' + g.accuracy + ' м)' : ''} · <a href="https://www.openstreetmap.org/?mlat=${g.lat}&mlon=${g.lng}#map=18/${g.lat}/${g.lng}">на карте</a>` : 'не передана покупателем')}
+      ${row('Устройство', esc(e.device || '—'))}${row('IP-адрес', esc(e.ip || '—'))}${row('Фото товара от продавца', r.photo ? 'приложено' : 'нет')}
+      ${row('SHA-256 акта и доказательств', '<code>' + esc(r.act_hash) + '</code>')}</table>
+      <p class="n">Хеш позволяет доказать, что текст акта и данные подписания не менялись после подписи. Сформировано в панели владельца Bereke ${new Date().toLocaleString('ru-RU')}.</p>
+      <script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
+  } catch (e) { w.document.body.innerHTML = '<p style="font-family:system-ui;padding:20px;color:#c00">' + esc(e.message) + '</p>'; }
+}

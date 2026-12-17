@@ -143,7 +143,7 @@ def installment_out(inst: Installment) -> dict:
     }
 
 
-STATUS_RU = {"new": "Новая", "offers": "Ждёт выбора банка", "review": "На проверке", "approved": "Одобрено", "rejected": "Отказ", "signed": "Подписано"}
+STATUS_RU = {"new": "Новая", "offers": "Ждёт выбора банка", "awaiting": "Ждёт получения товара", "canceled": "Отменена", "review": "На проверке", "approved": "Одобрено", "rejected": "Отказ", "signed": "Подписано"}
 
 
 def application_out(a: Application, admin: bool = False) -> dict:
@@ -155,6 +155,8 @@ def application_out(a: Application, admin: bool = False) -> dict:
         "status": a.status, "status_ru": STATUS_RU[a.status], "score_note": a.score_note,
         "created_at": a.created_at.isoformat(), "contact_info": a.contact_info, "offers": a.offers or [],
         "lender": LND.lender_info(a.lender), "seller": seller_card(a.product.seller if a.product else None),
+        "handover_deadline": a.handover_deadline.isoformat() + "Z" if a.handover_deadline else None,
+        "handed_at": a.handed_at.isoformat() + "Z" if a.handed_at else None,
     }
     if admin:
         out.update({
@@ -660,6 +662,7 @@ def choose_lender(app_id: int, body: ChooseIn, user: User = Depends(current_user
 
 @app.get("/api/applications")
 def my_applications(user: User = Depends(current_user), db: DB = Depends(get_db)):
+    expire_awaiting(db)
     rows = db.scalars(select(Application).where(Application.user_id == user.id).order_by(Application.id.desc()))
     return [application_out(a) for a in rows]
 
@@ -690,18 +693,13 @@ def sign(app_id: int, body: SignIn, user: User = Depends(current_user), db: DB =
     if a.status != "approved":
         raise HTTPException(400, "Заявка не одобрена или уже подписана")
     check_otp(db, user.phone, f"sign:{a.id}", body.code.strip())
-    inst = Installment(application_id=a.id, user_id=user.id)
-    for row in services.build_schedule(date.today(), a.months, a.total, a.down_amount):
-        inst.payments.append(Payment(**row))
-    a.status = "signed"
-    db.add(inst)
-    db.flush()
-    first = inst.payments[0]
+    # договор подписан, но активируется только актом приёма-передачи в магазине (handover.py)
+    a.status, a.handover_deadline = "awaiting", utcnow() + timedelta(hours=72)
     lender = LND.lender_info(a.lender)
     N.notify(db, user, "contract", f"Договор {a.number} подписан" + (f" · {lender['name']}" if lender else ""),
-             f"Первый платёж {N.money(first.amount)} — {N.day_long(first.due_date)}. Напомним заранее, а в день платежа спишем с карты {user.card}.", inst.id)
+             f"Заберите {a.device} в магазине в течение 72 часов: продавец покажет QR, отсканируйте его кнопкой в центре меню. До получения товара платить ничего не нужно.")
     db.commit()
-    return installment_out(inst)
+    return application_out(a)
 
 
 # ---------- installments / payments ----------
@@ -1227,8 +1225,10 @@ def owner_page():
 
 from .owner import router as owner_router  # noqa: E402  (импорт после зависимостей, на которые ссылается роутер)
 from .seller import router as seller_router  # noqa: E402
+from .handover import router as handover_router, expire_awaiting  # noqa: E402
 app.include_router(owner_router)
 app.include_router(seller_router)
+app.include_router(handover_router)
 
 
 # Web client is served from the root; relative asset paths also let /web run on any static host (demo mode).

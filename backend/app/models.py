@@ -134,6 +134,8 @@ class Application(Base):
     contact_info: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # контактное лицо по заявке {"relation", "name", "phone"}
     offers: Mapped[list] = mapped_column(JSON, default=list)  # ответы банков и МКК
     lender: Mapped[str | None] = mapped_column(String(20), nullable=True)  # выбранный кредитор
+    handover_deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # договор подписан — товар нужно выдать до
+    handed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # акт приёма-передачи подписан покупателем
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
     commission_pct: Mapped[float] = mapped_column(Float, default=0.0)  # комиссия продавца на момент сделки
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -214,3 +216,23 @@ class Transaction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     card: Mapped[Card | None] = relationship()
     installment: Mapped[Installment] = relationship()
+
+
+class Handover(Base):
+    """Выдача товара: продавец вводит IMEI/серийный номер и показывает одноразовый QR, покупатель сканирует и подписывает акт."""
+    __tablename__ = "handovers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    seller_id: Mapped[int] = mapped_column(ForeignKey("sellers.id"))
+    imei: Mapped[str] = mapped_column(String(40))
+    photo: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True, index=True)  # содержимое QR
+    code: Mapped[str] = mapped_column(String(6))  # для ручного ввода, если камера недоступна
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | scanned | confirmed | expired
+    scanned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    evidence: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # геолокация, устройство, IP, время
+    act_text: Mapped[str] = mapped_column(String(2000), default="")
+    act_hash: Mapped[str] = mapped_column(String(64), default="")  # SHA-256 акта и доказательств — нельзя подменить задним числом
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)

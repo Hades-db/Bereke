@@ -16,6 +16,7 @@
 <script src="art.js"></script>
 <script src="mock.js"></script>
 <script src="api.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script>
 /* Кабинет продавца: дашборд магазина и каталог товаров. Комиссия и выплаты Bereke здесь не показываются. */
 API.token = localStorage.getItem('bereke_seller_token') || '';
@@ -33,7 +34,7 @@ const STATUS = { pending: 'Магазин на проверке у Bereke — т
 async function load() {
   if (!API.token) return view();
   try {
-    [S.me, S.products, S.sales, S.cats] = await Promise.all([API.get('/seller/me'), API.get('/seller/products'), API.get('/seller/sales'), API.get('/categories')]);
+    [S.me, S.products, S.sales, S.cats, S.orders] = await Promise.all([API.get('/seller/me'), API.get('/seller/products'), API.get('/seller/sales'), API.get('/categories'), API.get('/seller/orders')]);
     S.sales.forEach((x) => (x.at = new Date(x.signed_at))); S.err = '';
   } catch (e) { if (/авториз|продавц|заблок/i.test(e.message)) setTok(''); S.err = e.message; }
   view();
@@ -61,7 +62,7 @@ function view() {
   const list = S.products.filter((p) => (!S.cat || p.category === S.cat) && (!S.q || (p.brand + ' ' + p.name).toLowerCase().includes(S.q.toLowerCase())));
   $('root').innerHTML = `<div class="admin-shell">
   <aside class="side"><div class="logo">${Brand.mark(28, '#3DDC97')}Bereke <span class="o-role">Бизнес</span></div>
-    <a href="#dash" class="on">${I('chart', 18)}Дашборд</a><a href="#catalog">${I('grid', 18)}Каталог товаров <span class="badge badge-gray o-cnt">${S.products.length}</span></a>
+    <a href="#dash" class="on">${I('chart', 18)}Дашборд</a><a href="#orders">${I('qr', 18)}Выдача заказов${S.orders && S.orders.awaiting.length ? ` <span class="badge badge-amber o-cnt">${S.orders.awaiting.length}</span>` : ''}</a><a href="#catalog">${I('grid', 18)}Каталог товаров <span class="badge badge-gray o-cnt">${S.products.length}</span></a>
     <div class="o-sep"></div>
     <a href="#" onclick="Theme.toggle();return false">${I(Theme.isDark() ? 'sun' : 'moon', 18)}${Theme.isDark() ? 'Светлая тема' : 'Тёмная тема'}</a>
     <div class="who">${esc(S.me.name)}<br><span style="color:#8FA197">${esc(S.me.contact)}</span><br><a href="#" style="padding:6px 0 0;color:#8FA197" onclick="logout();return false">Выйти</a></div></aside>
@@ -70,6 +71,7 @@ function view() {
       <div class="o-tools"><div class="seg" role="group" aria-label="Период">${PERIODS.map(([v, l]) => `<button class="${S.period === v ? 'on' : ''}" onclick="S.period='${v}';localStorage.setItem('bereke_seller_period','${v}');view()">${l}</button>`).join('')}</div>
         <button class="btn btn-outline btn-sm" onclick="load()">${I('refresh', 16, 2)}Обновить</button></div></div>
     ${STATUS[S.me.status] ? `<div class="s-banner ${S.me.status}">${I('info', 18)}<span>${STATUS[S.me.status]}</span></div>` : ''}
+    ${ordersBlock()}
     <div class="stat-grid">
       ${kpi('Продажи', `${sum(cur.n)} шт.`, lbl, delta(cur.n, prev.n))}
       ${kpi('Оборот', som(cur.gmv), 'по цене товаров', delta(cur.gmv, prev.gmv))}
@@ -95,9 +97,9 @@ function view() {
         <td>${(p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }]).map((c) => `<span title="${esc(c.name)}" class="sw" style="background:${esc(c.hex)}"></span>`).join('')}<div class="sub">${esc((p.colors && p.colors.length ? p.colors : [{ name: p.color_name }]).map((c) => c.name).join(', '))}</div></td>
         <td>${esc(p.storages.join(' / '))}<div class="sub">${esc(p.option_label || 'Вариант')}</div></td><td class="r num">${p.sold}</td>
         <td>${p.active ? '<span class="badge badge-green">На витрине</span>' : '<span class="badge badge-gray">Скрыт</span>'}</td>
-        <td class="r" style="white-space:nowrap"><button class="btn btn-outline btn-sm" onclick="toggle(${p.id})">${p.active ? 'Скрыть' : 'Показать'}</button> <button class="btn btn-ghost btn-sm s-del" onclick="del(${p.id})" title="Удалить" aria-label="Удалить ${esc(p.name)}">${I('trash', 16, 2)}</button></td></tr>`).join('') || `<tr><td colspan="9" class="o-empty">${S.products.length ? 'Ничего не нашли' : 'Товаров пока нет — добавьте первый'}</td></tr>`}</table></div>
+        <td class="r" style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="priceTag(${p.id})" title="QR для ценника">${I('qr', 15, 2)}</button> <button class="btn btn-outline btn-sm" onclick="toggle(${p.id})">${p.active ? 'Скрыть' : 'Показать'}</button> <button class="btn btn-ghost btn-sm s-del" onclick="del(${p.id})" title="Удалить" aria-label="Удалить ${esc(p.name)}">${I('trash', 16, 2)}</button></td></tr>`).join('') || `<tr><td colspan="9" class="o-empty">${S.products.length ? 'Ничего не нашли' : 'Товаров пока нет — добавьте первый'}</td></tr>`}</table></div>
       <p class="o-note">Скрытый товар не видят покупатели, его можно вернуть кнопкой «Показать». Удалённый товар пропадает из каталога, но остаётся в истории продаж.</p></div>
-  </main></div>`;
+  </main></div>${S.ho ? hoView() : ''}`;
   bindChart();
 }
 function keep(id) { const el = $(id), pos = el.selectionStart; view(); const n = $(id); n.focus(); n.setSelectionRange(pos, pos); }
@@ -128,6 +130,66 @@ function addProduct() {
 }
 const toggle = (id) => { const p = S.products.find((x) => x.id === id); act(() => API.put('/seller/products/' + id, { active: !p.active }), p.active ? 'Товар скрыт с витрины' : 'Товар снова на витрине'); };
 function del(id) { const p = S.products.find((x) => x.id === id); if (!confirm(`Удалить «${p.brand} ${p.name}» из каталога?\nПокупатели больше не увидят товар. История продаж сохранится.`)) return; act(() => API.req('DELETE', '/seller/products/' + id), 'Товар удалён'); }
+
+/* ---------- выдача заказов: IMEI → одноразовый QR → покупатель подписывает акт ---------- */
+const qrSvg = (text) => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); };
+let hoTimer = null;
+function ordersBlock() {
+  const o = S.orders || { awaiting: [], handed: [] };
+  const left = (iso) => { const ms = Math.max(0, Date.parse(iso) - Date.now()); return `${Math.floor(ms / 3600e3)} ч ${String(Math.floor(ms % 3600e3 / 60e3)).padStart(2, '0')} мин`; };
+  return `<div class="card" id="orders"><div class="card-head"><h3>Выдача заказов${o.awaiting.length ? ` <span class="badge badge-amber">${o.awaiting.length}</span>` : ''}</h3><span class="muted o-small">договор подписан — покупатель придёт за товаром</span></div>
+    <div class="table-wrap"><table><tr><th>Договор</th><th>Покупатель</th><th>Товар</th><th class="r">Цена</th><th>Первый взнос</th><th>Осталось</th><th></th></tr>
+    ${o.awaiting.map((x) => `<tr><td class="num">${esc(x.number)}<div class="sub">${esc(x.lender)}</div></td><td><b>${esc(x.buyer)}</b></td><td>${esc(x.device)}<div class="sub">${esc(x.color)}</div></td>
+      <td class="r num">${som(x.price)}</td><td class="num">${x.down ? `<b>${som(x.down)}</b><div class="sub">получить в кассу</div>` : '—'}</td><td class="num">${left(x.deadline)}</td>
+      <td class="r"><button class="btn btn-primary btn-sm" onclick="startHo(${x.id})">${I('qr', 16, 2)}Выдать</button></td></tr>`).join('') || '<tr><td colspan="7" class="o-empty">Сейчас нет заказов к выдаче. Когда покупатель подпишет договор на ваш товар, заказ появится здесь</td></tr>'}</table></div>
+    ${o.handed.length ? `<div class="o-sumline" style="margin-top:10px">Недавно выданы</div><div class="table-wrap"><table>${o.handed.slice(0, 5).map((x) => `<tr><td class="num">${esc(x.number)}</td><td>${esc(x.buyer)}</td><td>${esc(x.device)}, ${esc(x.color)}</td><td class="num">${x.imei ? (x.category === 'phones' ? 'IMEI ' : '№ ') + esc(x.imei) : '—'}</td><td class="num">${new Date(x.handed_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td><td><span class="badge badge-green">${I('check', 11, 3)}Акт подписан</span></td></tr>`).join('')}</table></div>` : ''}
+    <p class="o-note">Деньги за товар перечисляются только после того, как покупатель отсканирует ваш QR и подпишет акт приёма-передачи. Не выданные за 72 часа заказы отменяются автоматически.</p></div>`;
+}
+function startHo(id) { const x = S.orders.awaiting.find((o) => o.id === id); S.ho = { order: x, step: 'imei', imei: '', photo: null }; view(); setTimeout(() => $('hoImei') && $('hoImei').focus(), 50); }
+function closeHo() { clearInterval(hoTimer); hoTimer = null; const done = S.ho && S.ho.step === 'done'; S.ho = null; done ? load() : view(); }
+function hoView() {
+  const h = S.ho, x = h.order, phone = x.category === 'phones';
+  let body = '';
+  if (h.step === 'imei') body = `<h2>Выдача заказа ${esc(x.number)}</h2><div class="sub">${esc(x.buyer)} · ${esc(x.device)}, ${esc(x.color)}</div>
+    <div class="ho-check"><div>${I('check', 14, 2.4)}Проверьте товар вместе с покупателем: внешний вид, комплектность, включение</div>${x.down ? `<div>${I('check', 14, 2.4)}Получите первый взнос <b>${som(x.down)}</b></div>` : ''}<div>${I('check', 14, 2.4)}Сверьте ФИО покупателя с ID-картой</div></div>
+    <div class="field"><label>${phone ? 'IMEI телефона (*#06# или на коробке)' : 'Серийный номер или артикул'}</label><input class="input num" id="hoImei" value="${esc(h.imei)}" placeholder="${phone ? '15 цифр' : 'Например, SN4F8K21'}" ${phone ? 'inputmode="numeric" maxlength="20"' : ''} oninput="S.ho.imei=this.value"></div>
+    <label class="field ho-photo"><span>${I('camera', 18, 1.8)}${h.photo ? 'Фото товара прикреплено' : 'Фото выданного товара (по желанию)'}</span><input type="file" accept="image/*" capture="environment" class="hidden" onchange="S.ho.photo=this.files[0];view()"></label>
+    <button class="btn btn-primary" style="width:100%;height:46px" onclick="hoQr()">${I('qr', 18, 2)}Показать QR покупателю</button>`;
+  else if (h.step === 'qr') { const exp = h.left <= 0;
+    body = `<h2>Покажите QR покупателю</h2><div class="sub">${esc(x.buyer)} сканирует его кнопкой в центре меню приложения Bereke</div>
+    <div class="ho-qr ${exp ? 'expired' : ''}">${qrSvg(h.qr.payload)}${exp ? '<div class="ho-exp">QR устарел</div>' : ''}</div>
+    <div class="ho-code">Код для ручного ввода: <b class="num">${h.qr.code.slice(0, 3)} ${h.qr.code.slice(3)}</b></div>
+    <div class="ho-st ${h.status}">${exp ? 'Время вышло — покажите новый QR' : h.status === 'scanned' ? `${I('check', 14, 2.4)}Покупатель отсканировал — подписывает акт` : `Ждём сканирования · <span class="num">${Math.floor(h.left / 60)}:${String(h.left % 60).padStart(2, '0')}</span>`}</div>
+    ${exp ? `<button class="btn btn-primary" style="width:100%;height:46px" onclick="hoQr()">Показать новый QR</button>` : ''}
+    <div class="o-note">${x.category === 'phones' ? 'IMEI' : 'Серийный номер'} ${esc(h.qr.imei)} будет указан в акте. QR одноразовый и действует 3 минуты — его нельзя переслать или использовать повторно.</div>`; }
+  else body = `<div class="ho-done">${I('check', 40, 2.4)}</div><h2 style="text-align:center">Товар выдан</h2><div class="sub" style="text-align:center">${esc(x.buyer)} подписал(а) акт приёма-передачи по договору ${esc(x.number)}. Рассрочка активна, оплату за товар перечислит ${esc(x.lender || 'кредитор')}.</div>
+    <button class="btn btn-primary" style="width:100%;height:46px;margin-top:16px" onclick="closeHo()">Готово</button>`;
+  return `<div class="dr-bg" onclick="${h.step === 'done' ? 'closeHo()' : ''}"></div><div class="s-modal" role="dialog" aria-modal="true"><button class="dr-x" onclick="closeHo()" aria-label="Закрыть">${I('x', 20, 2)}</button>${body}</div>`;
+}
+async function hoQr() {
+  const h = S.ho;
+  try {
+    const qr = await API.post(`/seller/orders/${h.order.id}/handover`, { imei: h.imei });
+    if (h.photo) { const fd = new FormData(); fd.append('file', h.photo); await API.req('POST', `/seller/handovers/${qr.id}/photo`, fd, true).catch(() => {}); }
+    qr.imei = h.imei.replace(/[\s-]/g, '').toUpperCase();
+    Object.assign(h, { step: 'qr', qr, status: 'pending', until: Date.now() + qr.ttl * 1000, left: qr.ttl }); view();
+    clearInterval(hoTimer); let n = 0;
+    hoTimer = setInterval(async () => {
+      if (!S.ho || S.ho.step !== 'qr') return clearInterval(hoTimer);
+      S.ho.left = Math.max(0, Math.round((S.ho.until - Date.now()) / 1000));
+      if (++n % 2 === 0) { try { const st = await API.get(`/seller/handovers/${qr.id}`); S.ho.status = st.status; if (st.status === 'confirmed') { clearInterval(hoTimer); S.ho.step = 'done'; } } catch { /* сеть */ } }
+      if (S.ho.left <= 0 && S.ho.status !== 'scanned') clearInterval(hoTimer);
+      view();
+    }, 1000);
+  } catch (e) { toast(e.message, true); }
+}
+function priceTag(id) {
+  const p = S.products.find((x) => x.id === id), w = window.open('', '_blank', 'width=420,height=560');
+  if (!w) return toast('Разрешите всплывающие окна для печати ценника', true);
+  w.document.write(`<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Ценник ${esc(p.brand)} ${esc(p.name)}</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:24px;color:#15171A}svg{width:220px;height:220px}h1{font-size:20px;margin:10px 0 4px}p{margin:2px 0;color:#555}.m{font-size:22px;font-weight:800;color:#12704C;margin-top:8px}</style></head>
+    <body>${qrSvg('bereke:p:' + p.id)}<h1>${esc(p.brand)} ${esc(p.name)}</h1><p>${som(p.price)}</p><div class="m">от ${som(p.price / 12)}/мес</div><p>Отсканируйте в приложении Bereke — рассрочка онлайн</p><p style="font-size:12px;margin-top:10px">${esc(S.me.name)}</p><script>setTimeout(()=>print(),300)<\/script></body></html>`);
+  w.document.close();
+}
 
 let chartData = [];
 function chart() {

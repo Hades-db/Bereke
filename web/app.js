@@ -8,7 +8,7 @@ const S = {
   screen: 'splash', sec: false, af: null, pin: null, onb: 0,
   notifs: [], unread: 0, lastNid: 0, ns: null, nset: false,
   pay: null, cards: [], txs: [], cardsScr: false, histAll: false,
-  kycScr: false, kycLater: false, kycRun: null, kycDone: false, kycBack: null, pdScr: false, ctScr: false, ctEdit: null,
+  scan: null, act: null, kycScr: false, kycLater: false, kycRun: null, kycDone: false, kycBack: null, pdScr: false, ctScr: false, ctEdit: null,
   instId: null, chat: false, chatLog: null, notifSeen: false, resendUntil: 0, resendFn: null,
 };
 const $ = (id) => document.getElementById(id);
@@ -64,12 +64,12 @@ async function loadUser() {
   S.me = await API.get('/me');
   const [inst, apps] = await Promise.all([API.get('/installments'), API.get('/applications')]);
   S.installments = inst;
-  S.application = apps.find((a) => ['offers', 'review', 'approved', 'rejected'].includes(a.status)) || null;
+  S.application = apps.find((a) => ['awaiting', 'offers', 'review', 'approved', 'rejected'].includes(a.status)) || null;
   await Promise.all([loadNotifySettings(), loadNotifs(true), loadPayData()]);
 }
 
 /* ---------- router ---------- */
-function goTab(t) { go(() => { S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; S.nset = false; S.pay = null; S.cardsScr = false; S.kycScr = false; S.pdScr = false; S.ctScr = false; S.ctEdit = null; }); }
+function goTab(t) { if (S.scan) stopCamera(); go(() => { S.scan = null; S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; S.nset = false; S.pay = null; S.cardsScr = false; S.kycScr = false; S.pdScr = false; S.ctScr = false; S.ctEdit = null; }); }
 function back() {
   if (S.pay) return payBack();
   go(() => {
@@ -92,12 +92,15 @@ function render() {
   const kycGate = !!(S.me && !S.screen && !S.me.kyc_verified && !S.kycLater) || !!(S.me && (S.kycRun || S.kycDone));
   const tabs = [['home', 'home', 'Главная'], ['catalog', 'grid', 'Каталог'], ['payments', 'wallet', 'Платежи'], ['profile', 'user', 'Профиль']];
   const pending = !!(S.draft || S.application);
-  $('tabBar').innerHTML = tabs.map(([k, ic, l]) => `<button class="tab ${hl === k ? 'active' : ''}" onclick="goTab('${k}')">${I(ic, 24, hl === k ? 2 : 1.6)}<span>${l}</span>${k === 'home' && pending ? '<span class="dot"></span>' : ''}</button>`).join('');
+  const tabHtml = (list) => list.map(([k, ic, l]) => `<button class="tab ${hl === k ? 'active' : ''}" onclick="goTab('${k}')">${I(ic, 24, hl === k ? 2 : 1.6)}<span>${l}</span>${k === 'home' && pending ? '<span class="dot"></span>' : ''}</button>`).join('');
+  $('tabBar').innerHTML = tabHtml(tabs.slice(0, 2)) + `<button class="tab scan-tab ${S.scan ? 'active' : ''}" onclick="openScanner()" aria-label="Сканер QR"><span class="scan-btn">${I('qr', 26, 2)}</span><span>Сканер</span></button>` + tabHtml(tabs.slice(2));
   const authScreen = S.screen === 'splash' ? '' : S.screen || (!S.me ? 'login' : '');
-  $('tabBar').classList.toggle('hidden', !!authScreen || S.screen === 'splash' || !S.me || S.chat || (kycGate && !S.kycScr) || !!S.kycRun || (S.pay && ['3ds', 'processing'].includes(S.pay.step)));
+  $('tabBar').classList.toggle('hidden', !!S.scan || !!S.act || !!authScreen || S.screen === 'splash' || !S.me || S.chat || (kycGate && !S.kycScr) || !!S.kycRun || (S.pay && ['3ds', 'processing'].includes(S.pay.step)));
   el.style.paddingBottom = authScreen || S.chat || !S.me ? '0' : '';
   if (S.screen === 'splash') el.innerHTML = '';
   else if (authScreen) { S.screen = authScreen; el.innerHTML = authRender(); }
+  else if (S.scan && S.me && !authScreen) el.innerHTML = scannerView();
+  else if (S.act && S.me && !authScreen) el.innerHTML = actView();
   else if (S.pdScr) el.innerHTML = personalView();
   else if (kycGate || S.kycScr) el.innerHTML = kycView();
   else if (S.chat) el.innerHTML = chatView();
@@ -159,6 +162,7 @@ function homeView() {
   const pop = [...S.products].sort((x, y) => y.popular - x.popular).slice(0, 6);
   const okN = a && a.offers ? a.offers.filter((o) => o.status === 'approved').length : 0;
   const appCard = a ? ({
+    awaiting: ['qr', 'badge-amber', 'Ждёт получения', 'Заберите товар в магазине', `${a.device} · отсканируйте QR продавца`],
     offers: ['bag', 'badge-solid', `Одобрили ${okN} из ${(a.offers || []).length}`, 'Выберите банк или МКК', `${a.device} · от ${fmt(Math.min(...a.offers.filter((o) => o.status === 'approved').map((o) => o.monthly)))}/мес`],
     review: ['clock', 'badge-amber', 'На проверке', `Заявка ${a.number}`, 'Специалист проверит данные в течение 15 минут'],
     approved: ['check', 'badge-solid', a.lender ? a.lender.name : 'Одобрено', 'Подпишите договор', `${a.device} · ${fmt(a.monthly)}/мес`],
@@ -270,6 +274,7 @@ function sellerBlock(sl, compact) {
 function flowView() {
   const a = S.application, d = S.draft;
   if (S.scoring) return scoringView();
+  if (a && a.status === 'awaiting') return awaitingView(a);
   if (a && a.status === 'offers') return offersView(a);
   if (a && a.status === 'approved') return contractView(a);
   if (a && a.status === 'review') return `${navbar('Заявка')}<div class="status-hero"><div class="circle" style="background:var(--accent-50);color:var(--amber-ink)">${I('clock', 34, 1.8)}</div>
@@ -436,9 +441,8 @@ function sign() {
   signing = true;
   act(async () => {
     try {
-      const inst = await API.post(`/applications/${S.application.id}/sign`, { code });
-      S.application = null; S.signCode = ''; S.flow = false; await loadUser();
-      S.tab = 'payments'; S.instId = inst.id; $('screen').scrollTop = 0; toast('Договор подписан. Рассрочка активна');
+      S.application = await API.post(`/applications/${S.application.id}/sign`, { code });
+      S.signCode = ''; $('screen').scrollTop = 0; loadNotifs(true); toast('Договор подписан. Заберите товар в магазине');
     } finally { signing = false; }
   });
 }
