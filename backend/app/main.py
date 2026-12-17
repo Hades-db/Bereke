@@ -1,4 +1,5 @@
 import logging
+import re
 import os
 import random
 import secrets
@@ -20,12 +21,20 @@ from .models import User, Session, Otp, Product, Application, Installment, Payme
 from . import payments as P
 from . import notify as N
 from . import history
+from . import tunduk as T
+from . import lenders as LND
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
 DEV_MODE = os.getenv("BEREKE_DEV", "1") == "1"  # dev: OTP codes are returned in API response
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 DEMO_PHONE, DEMO_PASSWORD = "+996777123456", "Bereke2026"  # демо-клиент для презентации
+DEMO_PROFILE = {  # демо-клиент зарегистрирован, но идентификацию по паспорту ещё не проходил
+    "name": "Токтогулов Азамат Маратович", "pin": "22505199500482", "passport": "ID0123456", "city": "Бишкек",
+    "address": "мкр. Джал-29, д. 14, кв. 7",
+    "contacts": [{"relation": "Мама", "name": "Токтогулова Гульнара", "phone": "+996555123789"},
+                 {"relation": "Супруга", "name": "Токтогулова Айпери", "phone": "+996700456321"}],
+}
 OWNER_PHONE, OWNER_PASSWORD = "+996700000000", "Owner2026"  # владелец: панель owner.html, вход по паролю + SMS-код
 DEMO_HISTORY = os.getenv("BEREKE_DEMO_HISTORY", "1") == "1"  # загрузить демо-историю бизнеса в пустую базу
 BLOCKED_MSG = "Аккаунт заблокирован. Обратитесь в поддержку Bereke: +996 312 000 000"
@@ -57,7 +66,15 @@ def product_out(p: Product) -> dict:
         "option_label": p.option_label, "option_step": p.option_step, "option_prices": p.option_prices or [],
         "color_name": p.color_name, "color_hex": p.color_hex, "colors": product_colors(p),
         "storages": p.storages, "popular": p.popular, "active": p.active, "seller_id": p.seller_id,
+        "seller": seller_card(p.seller),
     }
+
+
+def seller_card(s) -> dict | None:
+    """Кто продаёт товар — показывается покупателю в каталоге и в договоре."""
+    if not s:
+        return None
+    return {"id": s.id, "name": s.name, "legal_name": s.legal_name, "address": s.address, "inn": s.inn}
 
 
 def create_otp(db: DB, phone: str, purpose: str) -> str:
@@ -126,7 +143,7 @@ def installment_out(inst: Installment) -> dict:
     }
 
 
-STATUS_RU = {"new": "Новая", "review": "На проверке", "approved": "Одобрено", "rejected": "Отказ", "signed": "Подписано"}
+STATUS_RU = {"new": "Новая", "offers": "Ждёт выбора банка", "review": "На проверке", "approved": "Одобрено", "rejected": "Отказ", "signed": "Подписано"}
 
 
 def application_out(a: Application, admin: bool = False) -> dict:
@@ -136,7 +153,8 @@ def application_out(a: Application, admin: bool = False) -> dict:
         "months": a.months, "down_pct": a.down_pct, "down_amount": a.down_amount,
         "monthly": round(a.monthly), "overpayment": round(a.overpayment), "total": round(a.total),
         "status": a.status, "status_ru": STATUS_RU[a.status], "score_note": a.score_note,
-        "created_at": a.created_at.isoformat(),
+        "created_at": a.created_at.isoformat(), "contact_info": a.contact_info, "offers": a.offers or [],
+        "lender": LND.lender_info(a.lender), "seller": seller_card(a.product.seller if a.product else None),
     }
     if admin:
         out.update({
@@ -172,10 +190,8 @@ def verify(body: VerifyIn, db: DB = Depends(get_db)):
         raise HTTPException(403, BLOCKED_MSG)
     if user and user.role == "owner":
         raise HTTPException(403, "Владелец входит по паролю и SMS-коду")
-    if not user:
-        user = User(phone=phone)
-        db.add(user)
-        db.commit()
+    if not user:  # аккаунт создаётся только регистрацией (личные данные + контакты семьи)
+        raise HTTPException(404, "Аккаунт с этим номером не найден — зарегистрируйтесь")
     token = secrets.token_hex(24)
     db.add(Session(token=token, user_id=user.id))
     db.commit()
@@ -279,9 +295,63 @@ def check_code(purpose: str, body: CodeIn, db: DB = Depends(get_db)):
     return {"ok": True}
 
 
+RELATIONS = ("Мама", "Папа", "Супруг", "Супруга", "Брат", "Сестра", "Сын", "Дочь", "Дядя", "Тётя", "Бабушка", "Дедушка", "Другой родственник", "Друг", "Коллега")
+CITIES = ("Бишкек", "Ош", "Джалал-Абад", "Каракол", "Токмок", "Нарын", "Талас", "Баткен", "Кара-Балта", "Узген", "Кызыл-Кия", "Балыкчы", "Чолпон-Ата", "Другой")
+
+
+class ContactIn(BaseModel):
+    relation: str
+    name: str = Field(min_length=2, max_length=80)
+    phone: str
+
+
+def clean_contact(c: ContactIn, own_phone: str) -> dict:
+    if c.relation not in RELATIONS:
+        raise HTTPException(422, "Укажите, кем вам приходится контакт")
+    phone = norm_phone(c.phone)
+    if phone == own_phone:
+        raise HTTPException(422, "Номер контакта не должен совпадать с вашим")
+    return {"relation": c.relation, "name": c.name.strip(), "phone": phone}
+
+
+def clean_contacts(items: list[ContactIn], own_phone: str) -> list[dict]:
+    out = [clean_contact(c, own_phone) for c in items]
+    if len(out) < 2:
+        raise HTTPException(422, "Укажите минимум 2 контакта членов семьи")
+    if len(out) > 4:
+        raise HTTPException(422, "Можно указать не больше 4 контактов")
+    if len({c["phone"] for c in out}) != len(out):
+        raise HTTPException(422, "Номера контактов не должны повторяться")
+    return out
+
+
+def check_identity(name: str, pin: str, passport: str, city: str, address: str) -> dict:
+    name = " ".join(name.split())
+    if len(name.split()) < 2:
+        raise HTTPException(422, "Укажите фамилию, имя и отчество как в паспорте")
+    if not re.fullmatch(r"[12]\d{13}", pin or "") or not T.birth_date(pin):
+        raise HTTPException(422, "ПИН — 14 цифр с ID-карты, начинается с 1 или 2")
+    a = T.age(pin)
+    if a < 18 or a > 75:
+        raise HTTPException(422, "Рассрочка доступна с 18 до 75 лет")
+    passport = (passport or "").upper().replace(" ", "")
+    if not re.fullmatch(r"(ID|AN|AC)\d{7}", passport):
+        raise HTTPException(422, "Номер документа: ID и 7 цифр (например, ID1234567)")
+    if city not in CITIES:
+        raise HTTPException(422, "Выберите город")
+    if len((address or "").strip()) < 5:
+        raise HTTPException(422, "Укажите адрес проживания: улица, дом, квартира")
+    return {"name": name, "pin": pin, "passport": passport, "city": city, "address": address.strip()}
+
+
 class RegisterIn(CodeIn):
     password: str
-    name: str | None = Field(default=None, max_length=120)
+    name: str = Field(default="", max_length=120)
+    pin: str = ""
+    passport: str = ""
+    city: str = ""
+    address: str = Field(default="", max_length=160)
+    contacts: list[ContactIn] = []
 
 
 @app.post("/api/auth/register")
@@ -292,15 +362,20 @@ def register(body: RegisterIn, db: DB = Depends(get_db)):
     user = find_user(db, phone)
     if user and user.password_hash:
         raise HTTPException(409, "Этот номер уже зарегистрирован — войдите или восстановите пароль")
+    data = check_identity(body.name, body.pin, body.passport, body.city, body.address)
+    contacts = clean_contacts(body.contacts, phone)
+    if db.scalars(select(User).where(User.pin == data["pin"], User.phone != phone)).first():
+        raise HTTPException(409, "Аккаунт с этим ПИН уже есть — войдите со своего номера")
     check_otp(db, phone, "register", body.code.strip())
     if not user:
         user = User(phone=phone)
         db.add(user)
-    if body.name and body.name.strip():
-        user.name = body.name.strip()
+    for k, v in data.items():
+        setattr(user, k, v)
+    user.contacts = contacts
     set_password(user, body.password)
     db.commit()
-    return new_session(db, user)
+    return {"registered": True, "phone": fmt_phone(phone)}  # вход — отдельно, по номеру и паролю
 
 
 @app.post("/api/auth/reset/start")
@@ -367,16 +442,47 @@ def me_out(u: User) -> dict:
         "id": u.id, "phone": fmt_phone(u.phone), "name": u.name, "role": u.role,
         "credit_limit": u.credit_limit, "card": u.card, "pin": u.pin or "", "has_password": bool(u.password_hash),
         "kyc_id": bool(u.kyc_id), "kyc_id_back": bool(u.kyc_id_back), "kyc_selfie": bool(u.kyc_selfie),
+        "passport": u.passport or "", "city": u.city, "address": u.address, "contacts": u.contacts or [],
+        "birth_date": (b.isoformat() if (b := T.birth_date(u.pin or "")) else None),
+        "kyc_verified": u.kyc_verified, "tunduk": u.tunduk,
+        "selfie_doc_fresh": bool(u.selfie_doc_at and u.selfie_doc_at > utcnow() - timedelta(hours=1)),
     }
 
 
 class ProfileIn(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     pin: str | None = Field(default=None, pattern=r"^[12]\d{13}$")
+    passport: str | None = Field(default=None, pattern=r"^(ID|AN|AC|id|an|ac)\d{7}$")
+    city: str | None = None
+    address: str | None = Field(default=None, min_length=5, max_length=160)
 
 
 @app.get("/api/me")
 def me(user: User = Depends(current_user)):
+    return me_out(user)
+
+
+class ContactsIn(BaseModel):
+    contacts: list[ContactIn]
+
+
+@app.put("/api/me/contacts")
+def put_contacts(body: ContactsIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    user.contacts = clean_contacts(body.contacts, user.phone)
+    db.commit()
+    return me_out(user)
+
+
+@app.post("/api/kyc/verify")
+def kyc_verify(user: User = Depends(current_user), db: DB = Depends(get_db)):
+    """Идентификация: документы загружены → запрос в Түндүк (ГРС, прописка, Соцфонд, «Ишеним»)."""
+    if not kyc_done(user):
+        raise HTTPException(400, "Загрузите обе стороны ID-карты и селфи")
+    if not user.pin or not user.name:
+        raise HTTPException(400, "Заполните ФИО и ПИН в профиле")
+    user.tunduk = {**T.check(user.pin, user.city), "checked_at": utcnow().isoformat() + "Z"}
+    user.kyc_verified = True
+    db.commit()
     return me_out(user)
 
 
@@ -385,7 +491,17 @@ def update_me(body: ProfileIn, user: User = Depends(current_user), db: DB = Depe
     if body.name is not None:
         user.name = body.name.strip()
     if body.pin is not None:
+        if user.kyc_verified and body.pin != user.pin:
+            raise HTTPException(400, "ПИН подтверждён идентификацией — для изменения обратитесь в поддержку")
         user.pin = body.pin
+    if body.passport is not None:
+        user.passport = body.passport.upper()
+    if body.city is not None:
+        if body.city not in CITIES:
+            raise HTTPException(422, "Выберите город")
+        user.city = body.city
+    if body.address is not None:
+        user.address = body.address.strip()
     db.commit()
     return me_out(user)
 
@@ -401,7 +517,7 @@ def change_card(user: User = Depends(current_user), db: DB = Depends(get_db)):
     return me_out(user)
 
 
-KYC_FIELDS = {"id": "kyc_id", "id_back": "kyc_id_back", "selfie": "kyc_selfie"}
+KYC_FIELDS = {"id": "kyc_id", "id_back": "kyc_id_back", "selfie": "kyc_selfie", "selfie_doc": "kyc_selfie_doc"}
 
 
 @app.post("/api/kyc/{kind}")
@@ -418,6 +534,10 @@ async def upload_kyc(kind: str, file: UploadFile = File(...), user: User = Depen
     path = UPLOAD_DIR / f"{user.id}-{kind}-{uuid.uuid4().hex[:8]}"
     path.write_bytes(data)
     setattr(user, KYC_FIELDS[kind], str(path))
+    if kind == "selfie_doc":
+        user.selfie_doc_at = utcnow()
+    elif user.kyc_verified:  # новые фото документа — нужна повторная идентификация
+        user.kyc_verified = False
     db.commit()
     return me_out(user)
 
@@ -473,45 +593,69 @@ def calc(body: CalcIn, db: DB = Depends(get_db)):
 
 # ---------- applications ----------
 class ApplicationIn(CalcIn):
-    employer: str = Field(min_length=2, max_length=200)
-    income: int = Field(gt=0)
-    contact: str = Field(min_length=3, max_length=200)
+    contact: ContactIn  # контактное лицо по заявке и кем приходится
 
 
 @app.post("/api/applications")
 def create_application(body: ApplicationIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
-    if not kyc_done(user):
-        raise HTTPException(400, "Загрузите обе стороны ID-карты и селфи с документом")
-    if not user.name or not user.pin:
-        raise HTTPException(400, "Укажите ФИО и ПИН как в паспорте")
+    """Данные клиента берутся из профиля и Түндүк; заявка уходит всем банкам и МКК, клиент выбирает предложение."""
+    if not user.kyc_verified or not user.tunduk:
+        raise HTTPException(400, "Сначала пройдите идентификацию в профиле")
+    if not (user.selfie_doc_at and user.selfie_doc_at > utcnow() - timedelta(hours=1)):
+        raise HTTPException(400, "Сделайте селфи с документом для подтверждения заявки")
+    contact = clean_contact(body.contact, user.phone)
     p = db.get(Product, body.product_id)
     if not p or not p.active or p.deleted or body.storage not in p.storages:
+        raise HTTPException(404, "Товар не найден")
+    seller = db.get(Seller, p.seller_id) if p.seller_id else None
+    if seller and seller.status != "active":
         raise HTTPException(404, "Товар не найден")
     try:
         c = services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    colors = [c["name"] for c in product_colors(p)]
+    colors = [x["name"] for x in product_colors(p)]
     color = body.color if body.color in colors else colors[0]
-    pts, decision, note = services.score(body.income, c["monthly"], c["total"], user.credit_limit)
-    seller = db.get(Seller, p.seller_id) if p.seller_id else None
-    if seller and seller.status != "active":
-        raise HTTPException(404, "Товар не найден")
+    tk = user.tunduk
+    offers = LND.offers(user.pin, tk, c["price"], c["down_amount"], c["months"])
+    ok = [o for o in offers if o["status"] == "approved"]
+    best = next((o for o in ok if o.get("best")), None)
     n = (db.scalar(select(func.count(Application.id))) or 0) + 1
     app_row = Application(
         number=f"BR-{4900 + n}-{date.today().year % 100:02d}", user_id=user.id, product_id=p.id,
         device=f"{p.name} {body.storage}", storage=body.storage, color=color, price=c["price"], months=c["months"],
-        down_pct=c["down_pct"], down_amount=c["down_amount"], monthly=c["monthly"],
-        overpayment=c["overpayment"], total=c["total"], employer=body.employer.strip(),
-        income=body.income, contact=body.contact.strip(), score=pts, score_note=note, status=decision,
+        down_pct=c["down_pct"], down_amount=c["down_amount"], monthly=best["monthly"] if best else c["monthly"],
+        overpayment=best["overpayment"] if best else 0, total=best["total"] if best else c["total"],
+        employer=tk["employer"], income=tk["income"], contact=f'{contact["name"]} ({contact["relation"].lower()}), {fmt_phone(contact["phone"])}',
+        contact_info=contact, offers=offers, score=round(len(ok) / len(offers) * 100),
+        score_note=f"Одобрили {len(ok)} из {len(offers)}" if ok else "Все организации отказали",
+        status="offers" if ok else "rejected",
         seller_id=seller.id if seller else None, commission_pct=seller.commission_pct if seller else 0.0,
     )
     db.add(app_row)
     db.flush()
-    if decision == "review":
-        N.notify(db, user, "status", "Заявка на проверке", f"Заявка {app_row.number} на {app_row.device} передана специалисту. Ответим в течение 15 минут.")
+    if ok:
+        N.notify(db, user, "status", f"Одобрили {len(ok)} из {len(offers)}", f"Заявка {app_row.number} на {app_row.device}: выберите банк или МКК с удобными условиями.")
     db.commit()
     return application_out(app_row)
+
+
+class ChooseIn(BaseModel):
+    lender: str
+
+
+@app.post("/api/applications/{app_id}/choose")
+def choose_lender(app_id: int, body: ChooseIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    a = own_application(db, user, app_id)
+    if a.status not in ("offers", "approved"):
+        raise HTTPException(400, "Заявка уже оформлена или закрыта")
+    o = next((x for x in a.offers or [] if x["code"] == body.lender and x["status"] == "approved"), None)
+    if not o:
+        raise HTTPException(400, "Эта организация не одобрила заявку")
+    a.lender, a.status = o["code"], "approved"
+    a.monthly, a.overpayment, a.total = o["monthly"], o["overpayment"], o["total"]
+    db.commit()
+    return application_out(a)
 
 
 @app.get("/api/applications")
@@ -553,7 +697,8 @@ def sign(app_id: int, body: SignIn, user: User = Depends(current_user), db: DB =
     db.add(inst)
     db.flush()
     first = inst.payments[0]
-    N.notify(db, user, "contract", f"Договор {a.number} подписан",
+    lender = LND.lender_info(a.lender)
+    N.notify(db, user, "contract", f"Договор {a.number} подписан" + (f" · {lender['name']}" if lender else ""),
              f"Первый платёж {N.money(first.amount)} — {N.day_long(first.due_date)}. Напомним заранее, а в день платежа спишем с карты {user.card}.", inst.id)
     db.commit()
     return installment_out(inst)
@@ -1054,7 +1199,7 @@ def seed(db: DB):
                            popular=po, color_name=cols[0][0], color_hex=cols[0][1],
                            colors=[{"name": c, "hex": h} for c, h in cols]))
     if not find_user(db, DEMO_PHONE):
-        db.add(User(phone=DEMO_PHONE, name="Токтогулов Азамат", password_hash=services.hash_password(DEMO_PASSWORD)))
+        db.add(User(phone=DEMO_PHONE, password_hash=services.hash_password(DEMO_PASSWORD), **DEMO_PROFILE))
     if not find_user(db, OWNER_PHONE):
         db.add(User(phone=OWNER_PHONE, name="Владелец Bereke", role="owner", password_hash=services.hash_password(OWNER_PASSWORD)))
     db.commit()

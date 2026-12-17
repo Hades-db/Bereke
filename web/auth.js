@@ -39,7 +39,7 @@ function replaySplash() {
 function authRender() {
   const key = S.screen + ':' + ((S.af && S.af.step) || '') + ':' + (S.onb || 0) + ':' + ((S.pin && S.pin.mode) || '');
   const anim = key !== S.lastAuthKey ? 'enter' : ''; S.lastAuthKey = key;
-  const v = { onboarding: onbView, login: loginView, sms: smsView, register: () => codeFlowView('register'), forgot: () => codeFlowView('forgot'),
+  const v = { onboarding: onbView, login: loginView, sms: smsView, register: () => codeFlowView('register'), forgot: () => codeFlowView('forgot'), regdone: regDoneView,
     setpin: pinView, lock: pinView, faceid: faceOfferView }[S.screen] || loginView;
   return `<div class="aw ${anim}">${v()}</div>`;
 }
@@ -52,12 +52,12 @@ const ONB = [
     const it = (p, h, w, style, d) => (p ? `<div class="it" style="${style};animation-delay:${d}s">${Art.render(p, h, 'back', w)}</div>` : '');
     return `<div class="blob"></div>${it(f(/MacBook/), 120, 170, 'left:2%;top:16%', 0.05)}${it(f(/16 Pro/), 190, 120, 'left:36%;top:8%', 0)}
       ${it(f(/слиток золота/i), 110, 90, 'right:2%;bottom:6%', 0.12)}${it(f(/Кольцо/), 80, 80, 'right:6%;top:6%', 0.18)}${it(f(/AirPods/), 70, 80, 'left:8%;bottom:8%', 0.22)}`; } },
-  { t: 'Оформление<br>за 3 минуты', p: 'Только ID-карта и селфи. Без справок о доходе, поручителей и визита в банк.', art: () => `<div class="blob"></div>
+  { t: 'Оформление<br>за 3 минуты', p: 'ID-карта и селфи. Доход и кредитную историю проверим через Түндүк — без справок и визита в банк.', art: () => `<div class="blob"></div>
     <div class="it" style="width:210px;height:132px;border-radius:14px;overflow:hidden;transform:rotate(-8deg);left:12%;top:20%">${Brand.idFront()}</div>
     <div class="it" style="width:104px;height:104px;right:10%;bottom:14%;animation-delay:.12s">${Brand.selfie()}</div>
     <div class="it" style="right:8%;bottom:12%;width:34px;height:34px;border-radius:50%;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;animation-delay:.3s">${I('check', 18, 3)}</div>
     <div class="mini-sched it" style="left:6%;bottom:16%;animation-delay:.2s">${I('shield', 16, 2)}Личность подтверждена</div>` },
-  { t: 'Без переплат<br>и скрытых комиссий', p: '0% на срок до 12 месяцев. Досрочное погашение — в любой день без штрафов.', art: () => `<div class="blob"></div>
+  { t: 'Банки соревнуются<br>за вашу заявку', p: 'Одна заявка — ответы нескольких банков и МКК. Выберите условия сами, досрочно — без штрафов.', art: () => `<div class="blob"></div>
     <div class="it zero-badge">0%<small>переплата</small></div>
     <div class="mini-sched it" style="left:2%;top:18%;animation-delay:.1s"><span class="badge badge-green">${I('check', 11, 3)}Оплачено</span>15 января · 6 658 сом</div>
     <div class="mini-sched it" style="right:0;top:70%;animation-delay:.18s"><span class="badge badge-solid">Ближайший</span>15 февраля</div>
@@ -142,12 +142,13 @@ function requestOtp(resend) {
 function verifyOtp() {
   act(async () => {
     const code = otpVal('otpLogin'); if (code.length < 4) throw new Error('Введите 4 цифры из SMS');
-    await afterAuth(await API.post('/auth/verify', { phone: fullPhone(), code }));
+    try { await afterAuth(await API.post('/auth/verify', { phone: fullPhone(), code })); }
+    catch (e) { if (/зарегистрируйтесь/.test(e.message)) { S.otpSent = false; S.devCode = ''; } throw e; }
   });
 }
 
 /* ---------- регистрация и восстановление пароля (телефон → SMS → пароль) ---------- */
-function startRegister() { authGo('register', { af: { kind: 'register', step: 1 }, regConsent: true }); }
+function startRegister() { authGo('register', { af: { kind: 'register', step: 1, p: {}, contacts: [{ relation: 'Мама' }, { relation: '' }] }, regConsent: true }); }
 function startForgot() { authGo('forgot', { af: { kind: 'reset', step: 1 } }); }
 const RULES = [['len', 'Не короче 8 символов'], ['mix', 'Буквы и цифры'], ['eq', 'Пароли совпадают']];
 const pwRules = (a, b) => ({ len: a.length >= 8, mix: /[A-Za-zА-Яа-яЁё]/.test(a) && /\d/.test(a), eq: !!a && a === b });
@@ -165,9 +166,11 @@ const pwBlock = (btnText, onclick) => `${pwField('pw1', 'Пароль', 'Мин�
   <div class="rules">${RULES.map(([k, t]) => `<div id="rule_${k}"><i>${I('check', 10, 3.4)}</i>${t}</div>`).join('')}</div>
   <button class="btn btn-primary" id="pwBtn" disabled onclick="${onclick}">${btnText}</button>`;
 function codeFlowView(screen) {
-  const f = S.af, reg = f.kind === 'register', step = f.step;
-  const head = `<div class="back-row"><button class="nbtn" onclick="${step > 1 ? 'S.af.step--;render()' : "authGo('login')"}">${I('left', 22, 2)}</button></div>
-    <div class="stepbar"><div class="top"><span>Шаг ${step} из 3</span><b>${[0, 33, 66, 100][step]}%</b></div><div class="track"><i style="width:${[0, 33, 66, 100][step]}%"></i></div></div>`;
+  const f = S.af, reg = f.kind === 'register', step = f.step, total = reg ? 5 : 3, pc = Math.round(step / total * 100);
+  const head = `<div class="back-row"><button class="nbtn" onclick="${step > 1 ? 'regSave();S.af.step--;render()' : "authGo('login')"}">${I('left', 22, 2)}</button></div>
+    <div class="stepbar"><div class="top"><span>Шаг ${step} из ${total}${reg ? ' · ' + ['', 'Телефон', 'Код из SMS', 'Личные данные', 'Контакты семьи', 'Пароль'][step] : ''}</span><b>${pc}%</b></div><div class="track"><i style="width:${pc}%"></i></div></div>`;
+  if (reg && step === 3) return `<div class="auth">${head}${regPersonView()}</div>`;
+  if (reg && step === 4) return `<div class="auth">${head}${regContactsView()}</div>`;
   if (step === 1) return `<div class="auth">${head}
     <div class="title-l">${reg ? 'Создайте аккаунт' : 'Восстановление пароля'}</div>
     <div class="lead-l">${reg ? 'Укажите номер телефона — на него придёт код подтверждения' : 'Укажите номер, к которому привязан аккаунт. Мы пришлём код для сброса пароля'}</div>
@@ -183,9 +186,10 @@ function codeFlowView(screen) {
     <button class="btn btn-primary" style="margin-top:22px" onclick="flowCheck()">Подтвердить</button></div>`;
   return `<div class="auth">${head}
     <div class="title-l">${reg ? 'Придумайте пароль' : 'Новый пароль'}</div>
-    <div class="lead-l">${reg ? 'С ним вы будете входить в Bereke на любом устройстве' : 'После сохранения все другие сеансы будут завершены'}</div>
-    ${reg ? `<div class="field"><label>Фамилия и имя</label><input class="input" id="regName" autocomplete="name" placeholder="Токтогулов Азамат" value="${esc(f.name || '')}" oninput="S.af.name=this.value"></div>` : ''}
-    ${pwBlock(reg ? 'Создать аккаунт' : 'Сохранить и войти', 'flowFinish()')}</div>`;
+    <div class="lead-l">${reg ? 'По номеру телефона и этому паролю вы будете входить в Bereke' : 'После сохранения все другие сеансы будут завершены'}</div>
+    ${reg ? `<label class="check" style="margin:0 0 14px"><input type="checkbox" id="tdkConsent" ${f.tdk ? 'checked' : ''} onchange="S.af.tdk=this.checked"><span class="box">${I('check', 12, 3)}</span>
+      <span>Согласен(на) на запрос моих данных через <b>Түндүк</b> — ГРС (паспорт, прописка), Соцфонд (место работы, доход), ИБ «Ишеним» (кредитная история) — и передачу заявок банкам и МКК</span></label>` : ''}
+    ${pwBlock(reg ? 'Зарегистрироваться' : 'Сохранить и войти', 'flowFinish()')}</div>`;
 }
 function flowStart(resend) {
   act(async () => {
@@ -204,11 +208,100 @@ function flowCheck() {
 function flowFinish() {
   const f = S.af, pw = $('pw1').value;
   act(async () => {
-    const body = { phone: fullPhone(), code: f.code, password: pw, ...(f.kind === 'register' ? { name: ($('regName') || {}).value || '' } : {}) };
-    const r = await API.post(`/auth/${f.kind}`, body);
-    await afterAuth(r, f.kind === 'register' ? 'Аккаунт создан' : 'Пароль изменён');
+    if (f.kind === 'register') {
+      if (!f.tdk) throw new Error('Нужно согласие на проверку через Түндүк');
+      const p = f.p, r = await API.post('/auth/register', { phone: fullPhone(), code: f.code, password: pw, name: p.name, pin: p.pin, passport: p.passport, city: p.city, address: p.address,
+        contacts: f.contacts.map((c) => ({ relation: c.relation, name: c.name, phone: '+996' + String(c.phone || '').replace(/\D/g, '') })) });
+      S.af = null; S.regName = p.name; S.screen = 'regdone'; S.regPhone = r.phone;
+      return;
+    }
+    await afterAuth(await API.post(`/auth/${f.kind}`, { phone: fullPhone(), code: f.code, password: pw }), 'Пароль изменён');
   });
 }
+
+/* ---------- регистрация: личные данные и контакты семьи ---------- */
+const CITIES = ['Бишкек', 'Ош', 'Джалал-Абад', 'Каракол', 'Токмок', 'Нарын', 'Талас', 'Баткен', 'Кара-Балта', 'Узген', 'Кызыл-Кия', 'Балыкчы', 'Чолпон-Ата', 'Другой'];
+const RELATIONS = ['Мама', 'Папа', 'Супруг', 'Супруга', 'Брат', 'Сестра', 'Сын', 'Дочь', 'Дядя', 'Тётя', 'Бабушка', 'Дедушка', 'Другой родственник', 'Друг', 'Коллега'];
+function pinInfo(pin) {
+  if (!/^[12]\d{13}$/.test(pin || '')) return null;
+  const d = +pin.slice(1, 3), m = +pin.slice(3, 5), y = +pin.slice(5, 9), b = new Date(y, m - 1, d);
+  if (b.getDate() !== d || b.getMonth() !== m - 1) return null;
+  const t = new Date(), age = t.getFullYear() - y - (t.getMonth() < m - 1 || (t.getMonth() === m - 1 && t.getDate() < d) ? 1 : 0);
+  return { birth: b.toLocaleDateString('ru-RU'), age, sex: pin[0] === '1' ? 'жен.' : 'муж.' };
+}
+function pinHint(v) {
+  const el = $('pinHint'); if (!el) return; const i = pinInfo(v);
+  el.className = 'hint ' + (v.length < 14 ? '' : i && i.age >= 18 && i.age <= 75 ? 'ok' : 'bad');
+  el.textContent = v.length < 14 ? `${v.length} из 14 цифр` : !i ? 'Проверьте ПИН: дата рождения не распознана' : i.age < 18 || i.age > 75 ? `Возраст ${i.age} — рассрочка доступна с 18 до 75 лет` : `Дата рождения ${i.birth} · ${i.sex}`;
+}
+function regSave() {
+  const f = S.af; if (!f || f.kind !== 'register') return; const v = (id) => ($(id) ? $(id).value : undefined);
+  if (f.step === 3) ['name', 'pin', 'passport', 'city', 'address'].forEach((k) => { const x = v('r_' + k); if (x !== undefined) f.p[k] = x; });
+  if (f.step === 4) f.contacts.forEach((c, i) => { ['relation', 'name', 'phone'].forEach((k) => { const x = v(`c${i}_${k}`); if (x !== undefined) c[k] = x; }); });
+}
+function regPersonView() {
+  const p = S.af.p, i = pinInfo(p.pin || '');
+  return `<div class="title-l">Личные данные</div><div class="lead-l">Как в ID-карте. Эти данные подставятся в заявки на рассрочку</div>
+    <div class="field"><label>Фамилия, имя, отчество</label><input class="input" id="r_name" autocomplete="name" placeholder="Токтогулов Азамат Маратович" value="${esc(p.name || '')}"></div>
+    <div class="field"><label>ПИН (персональный номер)</label><input class="input num" id="r_pin" inputmode="numeric" maxlength="14" placeholder="14 цифр на ID-карте" value="${esc(p.pin || '')}" oninput="this.value=this.value.replace(/\D/g,'');pinHint(this.value)">
+      <div class="hint ${p.pin && p.pin.length === 14 ? (i ? 'ok' : 'bad') : ''}" id="pinHint">${i ? `Дата рождения ${i.birth} · ${i.sex}` : 'Дата рождения определится автоматически'}</div></div>
+    <div class="field"><label>Номер ID-карты</label><input class="input num" id="r_passport" maxlength="9" placeholder="ID1234567" style="text-transform:uppercase" value="${esc(p.passport || '')}" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"></div>
+    <div class="field"><label>Город проживания</label><select class="input" id="r_city">${['', ...CITIES].map((c) => `<option value="${c}" ${p.city === c ? 'selected' : ''}>${c || 'Выберите город'}</option>`).join('')}</select></div>
+    <div class="field"><label>Адрес проживания</label><input class="input" id="r_address" placeholder="ул. Токтогула 112, кв. 5" value="${esc(p.address || '')}"></div>
+    <button class="btn btn-primary" onclick="regPersonNext()">Далее ${I('arrow', 18, 2)}</button>`;
+}
+function regPersonNext() {
+  regSave(); const p = S.af.p, i = pinInfo(p.pin);
+  try {
+    if (String(p.name || '').trim().split(/\s+/).length < 2) throw new Error('Укажите фамилию, имя и отчество как в паспорте');
+    if (!i) throw new Error('ПИН — 14 цифр с ID-карты, начинается с 1 или 2');
+    if (i.age < 18 || i.age > 75) throw new Error('Рассрочка доступна с 18 до 75 лет');
+    if (!/^(ID|AN|AC)\d{7}$/.test(p.passport || '')) throw new Error('Номер ID-карты: ID и 7 цифр, например ID1234567');
+    if (!p.city) throw new Error('Выберите город');
+    if (String(p.address || '').trim().length < 5) throw new Error('Укажите адрес: улица, дом, квартира');
+  } catch (e) { return toast(e.message, true); }
+  go(() => { S.af.step = 4; });
+}
+const relSelect = (id, val) => `<select class="input" id="${id}">${['', ...RELATIONS].map((r) => `<option value="${r}" ${val === r ? 'selected' : ''}>${r || 'Кем приходится'}</option>`).join('')}</select>`;
+const contactPhone = (id, val) => `<div class="phone-row"><div class="cc">${Brand.flag()}<span>+996</span></div><input class="input num" id="${id}" inputmode="tel" placeholder="(700) 123-456" value="${esc(val || '')}" oninput="this.value=fmtPhone(this.value)"></div>`;
+function contactsEditor(list, prefix, onRemove) {
+  return list.map((c, i) => `<div class="contact-card"><div class="cc-h"><b>Контакт ${i + 1}${i < 2 ? '' : ' · по желанию'}</b>${list.length > 2 ? `<button class="link-btn" onclick="${onRemove}(${i})">Удалить</button>` : ''}</div>
+    ${relSelect(`${prefix}${i}_relation`, c.relation)}
+    <input class="input" id="${prefix}${i}_name" placeholder="Фамилия и имя" value="${esc(c.name || '')}">
+    ${contactPhone(`${prefix}${i}_phone`, c.phone)}</div>`).join('');
+}
+function regContactsView() {
+  const f = S.af;
+  return `<div class="title-l">Контакты семьи</div><div class="lead-l">Минимум 2 человека. Мы свяжемся с ними, только если не сможем дозвониться до вас</div>
+    ${contactsEditor(f.contacts, 'c', 'regRemoveContact')}
+    ${f.contacts.length < 4 ? `<button class="btn btn-ghost" style="margin-bottom:14px" onclick="regSave();S.af.contacts.push({relation:''});render()">${I('plus', 18, 2)}Добавить контакт</button>` : ''}
+    <button class="btn btn-primary" onclick="regContactsNext()">Далее ${I('arrow', 18, 2)}</button>`;
+}
+function regRemoveContact(i) { regSave(); S.af.contacts.splice(i, 1); render(); }
+function checkContacts(list, own) {
+  if (list.length < 2) throw new Error('Укажите минимум 2 контакта членов семьи');
+  const seen = new Set();
+  list.forEach((c, i) => {
+    const n = `Контакт ${i + 1}: `, d = String(c.phone || '').replace(/\D/g, '').replace(/^996/, '');
+    if (!c.relation) throw new Error(n + 'укажите, кем приходится');
+    if (String(c.name || '').trim().length < 2) throw new Error(n + 'укажите имя');
+    if (d.length !== 9) throw new Error(n + 'номер — 9 цифр после +996');
+    if ('+996' + d === own) throw new Error(n + 'номер не должен совпадать с вашим');
+    if (seen.has(d)) throw new Error('Номера контактов не должны повторяться'); seen.add(d);
+  });
+}
+function regContactsNext() {
+  regSave();
+  try { checkContacts(S.af.contacts, fullPhone()); } catch (e) { return toast(e.message, true); }
+  go(() => { S.af.step = 5; S.af.tdk = S.af.tdk ?? true; });
+}
+function regDoneView() {
+  return `<div class="auth" style="text-align:center;padding-top:70px"><div class="done-ic">${I('check', 40, 2.4)}</div>
+    <div class="title-l" style="margin-top:20px">Аккаунт создан</div>
+    <div class="lead-l">${esc(firstName(S.regName))}, теперь войдите по номеру <b>${esc(S.regPhone || '')}</b> и паролю.<br>После входа пройдите идентификацию по ID-карте — это займёт 2 минуты.</div>
+    <button class="btn btn-primary" style="margin-top:10px" onclick="authGo('login')">Войти</button></div>`;
+}
+
 
 /* ---------- PIN: установка, подтверждение, экран блокировки ---------- */
 const keypad = (face) => `<div class="keypad">${[['1', ''], ['2', 'АБВ'], ['3', 'ГДЕ'], ['4', 'ЖЗИ'], ['5', 'КЛМ'], ['6', 'НОП'], ['7', 'РСТ'], ['8', 'УФХ'], ['9', 'ЦЧШ']]

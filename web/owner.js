@@ -73,7 +73,7 @@ function metrics(r) {
   const gmv = signed.reduce((x, a) => x + a.price, 0), fin = signed.reduce((x, a) => x + a.fin, 0), com = signed.reduce((x, a) => x + a.com, 0), down = signed.reduce((x, a) => x + a.down, 0);
   const collected = paidIn.reduce((x, p) => x + p.amount, 0), markup = Math.round(paidIn.reduce((x, p) => x + p.amount * p.a.markupRate, 0));
   const payouts = M.payouts.filter((p) => inR(p.at, r)).reduce((x, p) => x + p.amount, 0);
-  const decided = appsIn.filter((a) => a.status !== 'review' && a.status !== 'new'), okd = decided.filter((a) => a.status === 'signed' || a.status === 'approved');
+  const decided = appsIn.filter((a) => a.status !== 'review' && a.status !== 'new'), okd = decided.filter((a) => ['signed', 'approved', 'offers'].includes(a.status));
   return { contracts: signed.length, gmv, fin, com, down, markup, revenue: com + markup, collected, payouts, net: collected - payouts, apps: appsIn.length,
     approval: decided.length ? okd.length / decided.length * 100 : 0, newUsers: M.users.filter((u) => inR(u.created, r)).length, avg: signed.length ? gmv / signed.length : 0,
     txFail: M.txs.filter((t) => t.status === 'declined' && inR(t.at, r)).length };
@@ -352,7 +352,7 @@ function userDrawer(u) {
     <div class="o-kv"><div><span>ПИН</span><b class="num">${esc(u.pin || '—')}</b></div><div><span>KYC (ID + селфи)</span><b>${u.kyc ? 'Пройден' : 'Не пройден'}</b></div><div><span>Карта для автосписания</span><b>${esc(u.card || '—')}</b></div>
       <div><span>Кредитный лимит</span><b><span class="o-inline"><input class="input" id="ulim" type="number" step="10000" value="${u.credit_limit}"><button class="btn btn-outline btn-sm" onclick="saveLimit(${u.id})">Сохранить</button></span></b></div></div>
     <div class="dr-sec">Договоры · ${u.apps.length}</div>
-    ${u.apps.slice().reverse().map((a) => `<div class="dr-row"><div><b>${esc(a.device)}</b><div class="sub">${esc(a.number)} · ${a.seller ? esc(a.seller.name) : '—'} · ${dstr(a.created)}</div></div><div class="r">${a.inst ? `<b class="num">${som(a.total)}</b><div class="sub">${a.inst.status === 'closed' ? 'погашен' : `оплачено ${a.pays.filter((p) => p.paidAt).length} из ${a.pays.length}`}${a.overdue ? ` · <span class="red">просрочка ${a.late} дн.</span>` : ''}</div>` : `<span class="badge ${a.status === 'rejected' ? 'badge-red' : 'badge-amber'}">${{ review: 'На проверке', approved: 'Одобрена', rejected: 'Отказ', new: 'Новая' }[a.status]}</span>`}</div></div>`).join('') || '<div class="o-empty">Заявок нет</div>'}
+    ${u.apps.slice().reverse().map((a) => `<div class="dr-row"><div><b>${esc(a.device)}</b><div class="sub">${esc(a.number)} · ${a.seller ? esc(a.seller.name) : '—'} · ${dstr(a.created)}</div></div><div class="r">${a.inst ? `<b class="num">${som(a.total)}</b><div class="sub">${a.inst.status === 'closed' ? 'погашен' : `оплачено ${a.pays.filter((p) => p.paidAt).length} из ${a.pays.length}`}${a.overdue ? ` · <span class="red">просрочка ${a.late} дн.</span>` : ''}</div>` : `<span class="badge ${a.status === 'rejected' ? 'badge-red' : 'badge-amber'}">${{ review: 'На проверке', approved: 'Банк выбран', offers: 'Ждёт выбора банка', rejected: 'Отказ', new: 'Новая' }[a.status]}</span>`}</div></div>`).join('') || '<div class="o-empty">Заявок нет</div>'}
     <div class="dr-sec">Последние операции</div>
     ${txs.map((t) => `<div class="dr-row"><div><b>${KIND[t.kind]}</b><div class="sub">${dtstr(t.at)} · ${esc(t.card || '—')}${t.status === 'declined' ? ' · ' + esc(t.reason) : ''}</div></div><div class="r num ${t.status === 'declined' ? 'muted' : ''}">${t.status === 'declined' ? 'отказ' : som(t.amount)}</div></div>`).join('') || '<div class="o-empty">Операций нет</div>'}
     <div class="dr-act">${u.blocked ? `<button class="btn btn-primary" onclick="blockUser(${u.id},false)">Разблокировать</button>` : `<button class="btn btn-danger-solid" onclick="blockUser(${u.id},true)">Заблокировать доступ</button>`}
@@ -450,7 +450,7 @@ function staffView() {
 }
 
 /* ---------- заявки (модерация) ---------- */
-const AST = { review: ['На проверке', 'badge-amber'], approved: ['Одобрено', 'badge-green'], signed: ['Подписано', 'badge-green'], rejected: ['Отказ', 'badge-red'], new: ['Новая', 'badge-gray'] };
+const AST = { offers: ['Ждёт выбора банка', 'badge-amber'], review: ['На проверке', 'badge-amber'], approved: ['Одобрено', 'badge-green'], signed: ['Подписано', 'badge-green'], rejected: ['Отказ', 'badge-red'], new: ['Новая', 'badge-gray'] };
 const scoreColor = (v) => v >= 60 ? 'background:var(--brand-50);color:var(--brand-700)' : v >= 30 ? 'background:var(--accent-50);color:var(--amber-ink)' : 'background:var(--danger-50);color:var(--danger)';
 async function extra(key, fn) {
   if (O.extra && O.extra.key === key) return O.extra.data;
@@ -463,7 +463,7 @@ function appsView() {
   const data = O.extra && O.extra.key === 'apps:' + O.af ? O.extra.data : (extra('apps:' + O.af, () => API.get('/admin/applications' + (O.af === 'all' ? '' : '?status=' + O.af))), null);
   const cnt = (st) => (st === 'all' ? M.apps.length : M.apps.filter((a) => a.status === st).length), q = O.q.trim().toLowerCase();
   const list = Array.isArray(data) ? data.filter((a) => !q || a.number.toLowerCase().includes(q) || a.client.toLowerCase().includes(q) || a.device.toLowerCase().includes(q)) : [];
-  return `<div class="card"><div class="card-head o-wrapc"><div class="chips">${[['review', 'На проверке'], ['approved', 'Одобрено, ждут подписи'], ['signed', 'Подписано'], ['rejected', 'Отказ'], ['all', 'Все']].map(([id, n]) => `<button class="${O.af === id ? 'on' : ''}" onclick="O.af='${id}';O.limit=50;view()">${n} <span>${cnt(id)}</span></button>`).join('')}</div>
+  return `<div class="card"><div class="card-head o-wrapc"><div class="chips">${[['review', 'На проверке'], ['offers', 'Ждут выбора банка'], ['approved', 'Банк выбран, ждут подписи'], ['signed', 'Подписано'], ['rejected', 'Отказ'], ['all', 'Все']].map(([id, n]) => `<button class="${O.af === id ? 'on' : ''}" onclick="O.af='${id}';O.limit=50;view()">${n} <span>${cnt(id)}</span></button>`).join('')}</div>
     <div class="o-search">${I('search', 16)}<input id="q" placeholder="Клиент, договор или товар" value="${esc(O.q)}" oninput="O.q=this.value;rerenderKeep('q')"></div></div>
     ${data && data.error ? `<div class="err">${esc(data.error)}</div>` : ''}
     <div class="table-wrap"><table><tr><th>Заявка</th><th>Клиент</th><th>Товар и условия</th><th class="r">Сумма</th><th>Скоринг</th><th>KYC</th><th>Статус</th><th></th></tr>

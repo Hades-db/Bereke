@@ -18,11 +18,55 @@ def client():
         yield c
 
 
+def register(c, phone):
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    code = c.post("/api/auth/register/start", json={"phone": phone}).json()["dev_code"]
+    r = c.post("/api/auth/register", json=dict(phone=phone, code=code, password="Secret123", name="Тестов Тест Тестович", pin=f"2{int(digits[-7:-5]) % 28 + 1:02d}{int(digits[-9:-7]) % 12 + 1:02d}1990{digits[-5:]}",
+               passport="ID" + digits[-7:], city="Бишкек", address="ул. Тестовая 1",
+               contacts=[{"relation": "Мама", "name": "Тестова Мама", "phone": "+996 555 999 001"}, {"relation": "Брат", "name": "Тестов Брат", "phone": "+996 555 999 002"}]))
+    assert r.status_code == 200, r.text
+
+
 def login(c, phone):
     code = c.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
     r = c.post("/api/auth/verify", json={"phone": phone, "code": code})
+    if r.status_code == 404:  # вход по SMS — только для зарегистрированных
+        register(c, phone)
+        code = c.post("/api/auth/request-otp", json={"phone": phone}).json()["dev_code"]
+        r = c.post("/api/auth/verify", json={"phone": phone, "code": code})
     assert r.status_code == 200
     return {"Authorization": "Bearer " + r.json()["token"]}
+
+
+GOOD_PIN = "22505199500482"  # по Түндүк: доход 93 000, стаж 1+ год, хорошая кредитная история
+IMG = lambda: {"file": ("a.jpg", io.BytesIO(b"\xff\xd8\xff" + b"0" * 2000), "image/jpeg")}
+CONTACT = {"relation": "Брат", "name": "Бакыт Исаков", "phone": "+996 550 987 654"}
+
+
+def verified(c, phone, pin=GOOD_PIN, name="Исаков Бекзат Маратович"):
+    """Клиент с заполненным профилем и пройденной идентификацией (документы + Түндүк)."""
+    h = login(c, phone)
+    c.patch("/api/me", json={"name": name, "pin": pin, "passport": "ID1234567", "city": "Бишкек", "address": "ул. Токтогула 10, кв 5"}, headers=h)
+    for k in ("id", "id_back", "selfie"):
+        c.post(f"/api/kyc/{k}", files=IMG(), headers=h)
+    me = c.post("/api/kyc/verify", headers=h).json()
+    assert me["kyc_verified"] and me["tunduk"]["income"] > 0
+    return h
+
+
+def apply(c, h, name="iPhone 15", months=12, down=0, choose=True):
+    p = next(x for x in c.get("/api/products").json() if x["name"] == name)
+    c.post("/api/kyc/selfie_doc", files=IMG(), headers=h)
+    a = c.post("/api/applications", headers=h, json=dict(product_id=p["id"], storage=p["storages"][0], months=months, down_pct=down, contact=CONTACT)).json()
+    if choose and a["status"] == "offers":
+        best = next(o for o in a["offers"] if o.get("best"))
+        a = c.post(f"/api/applications/{a['id']}/choose", json={"lender": best["code"]}, headers=h).json()
+    return a
+
+
+def sign(c, h, a):
+    code = c.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
+    return c.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
 
 
 def test_calc_rules():
@@ -45,31 +89,46 @@ def test_auth_wrong_code_and_unauth(client):
     assert r.status_code == 400
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/admin/stats").status_code == 401
+    code = client.post("/api/auth/request-otp", json={"phone": "+996700111222"}).json()["dev_code"]
+    r = client.post("/api/auth/verify", json={"phone": "+996700111222", "code": code})
+    assert r.status_code == 404 and "зарегистрируйтесь" in r.json()["detail"]  # аккаунт создаётся только регистрацией
 
 
 def test_full_flow(client):
     h = login(client, "+996 700 123 456")
-    client.patch("/api/me", json={"name": "Азамат Токтогулов"}, headers=h)
     prods = client.get("/api/products").json()
     p0 = next(p for p in prods if p["name"] == "iPhone 15")
     pid = p0["id"]
-    assert len(p0["colors"]) == 3
-
-    # KYC required
-    body = dict(product_id=pid, storage=p0["storages"][0], months=12, color="Blue", down_pct=0,
-                employer="Ала-Тоо", income=65000, contact="+996 550 987 654")
+    assert len(p0["colors"]) == 3 and p0["seller"]["name"] == "Ай-Стор Бишкек" and p0["seller"]["legal_name"].startswith("ОсОО")
+    body = dict(product_id=pid, storage=p0["storages"][0], months=12, color="Blue", down_pct=0, contact=CONTACT)
+    # без идентификации заявку не отправить
     assert client.post("/api/applications", json=body, headers=h).status_code == 400
-    for k in ("id", "id_back"):
-        client.post(f"/api/kyc/{k}", files={"file": ("a.jpg", io.BytesIO(b"\xff\xd8fake"), "image/jpeg")}, headers=h)
-    img = {"file": ("b.jpg", io.BytesIO(b"\xff\xd8fake"), "image/jpeg")}
-    assert client.post("/api/kyc/selfie", files=img, headers=h).json()["kyc_selfie"]
-    assert client.post("/api/applications", json=body, headers=h).status_code == 400  # PIN missing
+    assert client.post("/api/kyc/verify", headers=h).status_code == 400  # документы не загружены
+    client.patch("/api/me", json={"name": "Токтогулов Азамат Маратович", "pin": GOOD_PIN, "city": "Бишкек", "address": "ул. Ленина 1"}, headers=h)
     assert client.patch("/api/me", json={"pin": "12345"}, headers=h).status_code == 422
-    assert client.patch("/api/me", json={"pin": "21509199501234"}, headers=h).json()["pin"] == "21509199501234"
-
+    for k in ("id", "id_back", "selfie"):
+        client.post(f"/api/kyc/{k}", files=IMG(), headers=h)
+    me = client.post("/api/kyc/verify", headers=h).json()
+    assert me["kyc_verified"] and me["tunduk"]["employer"] and me["birth_date"] == "1995-05-25"
+    assert client.patch("/api/me", json={"pin": "21509199501234"}, headers=h).status_code == 400  # ПИН подтверждён
+    # нужно свежее селфи с документом и корректное контактное лицо
+    assert client.post("/api/applications", json=body, headers=h).status_code == 400
+    client.post("/api/kyc/selfie_doc", files=IMG(), headers=h)
+    assert client.post("/api/applications", json={**body, "contact": {**CONTACT, "relation": "Сосед"}}, headers=h).status_code == 422
+    assert client.post("/api/applications", json={**body, "contact": {**CONTACT, "phone": "+996 700 123 456"}}, headers=h).status_code == 422
     a = client.post("/api/applications", json=body, headers=h).json()
-    assert a["status"] == "approved" and a["monthly"] == 6658 and a["color"] == "Blue"
-    assert a["number"].startswith("BR-")
+    assert a["status"] == "offers" and a["color"] == "Blue" and len(a["offers"]) == 6 and a["contact_info"]["relation"] == "Брат"
+    ok = [o for o in a["offers"] if o["status"] == "approved"]
+    assert ok and sum(1 for o in ok if o.get("best")) == 1
+    declined = [o for o in a["offers"] if o["status"] == "declined"]
+    assert all(o["reason"] for o in declined)
+    # нельзя выбрать отказавшую организацию и нельзя подписать до выбора
+    if declined:
+        assert client.post(f"/api/applications/{a['id']}/choose", json={"lender": declined[0]["code"]}, headers=h).status_code == 400
+    assert client.post(f"/api/applications/{a['id']}/sign-code", headers=h).status_code == 400
+    pick = max(ok, key=lambda o: o["overpayment"])  # клиент может выбрать любое одобрение, не только лучшее
+    a = client.post(f"/api/applications/{a['id']}/choose", json={"lender": pick["code"]}, headers=h).json()
+    assert a["status"] == "approved" and a["lender"]["code"] == pick["code"] and a["monthly"] == pick["monthly"]
 
     # sign with wrong then right code
     code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
@@ -77,6 +136,7 @@ def test_full_flow(client):
     assert client.post(f"/api/applications/{a['id']}/sign", json={"code": wrong}, headers=h).status_code == 400
     inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
     assert inst["months_total"] == 12 and inst["months_paid"] == 0 and inst["product"]["id"] == pid
+    assert inst["remaining"] == pick["total"]
 
     # another user can't touch it
     h2 = login(client, "+996 700 999 888")
@@ -90,17 +150,9 @@ def test_full_flow(client):
 
 
 def test_scoring_review_and_admin(client):
-    h = login(client, "+996 555 111 000")
-    client.patch("/api/me", json={"name": "Бекзат Исаков"}, headers=h)
-    client.patch("/api/me", json={"pin": "11111199000000"}, headers=h)
-    for k in ("id", "id_back", "selfie"):
-        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
-    pid = next(p for p in client.get("/api/products").json() if p["name"] == "iPhone 15")["id"]
-    # income 16000 -> monthly 6658 = 42% -> manual review
-    a = client.post("/api/applications", headers=h, json=dict(
-        product_id=pid, storage="128 ГБ", months=12, down_pct=0, employer="X Co", income=16000, contact="123")).json()
-    assert a["status"] == "review"
-
+    h = verified(client, "+996 555 111 000")
+    adm = owner_login(client)
+    a = next(x for x in client.get("/api/admin/applications?status=review", headers=adm).json())  # из демо-истории
     assert client.get("/api/admin/stats", headers=h).status_code == 403
     adm = owner_login(client)
     r = client.post(f"/api/admin/applications/{a['id']}/approve", headers=adm).json()
@@ -117,18 +169,11 @@ def test_scoring_review_and_admin(client):
     assert client.put(f"/api/admin/clients/{cid}/limit", json={"credit_limit": 200000}, headers=adm).status_code == 200
 
 
-def test_over_limit_rejected(client):
-    h = login(client, "+996 777 000 111")
-    client.patch("/api/me", json={"name": "Тест Клиент"}, headers=h)
-    client.patch("/api/me", json={"pin": "11111199000000"}, headers=h)
-    for k in ("id", "id_back", "selfie"):
-        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
-    prods = client.get("/api/products").json()
-    top = max(prods, key=lambda p: p["price"])
-    a = client.post("/api/applications", headers=h, json=dict(
-        product_id=top["id"], storage=top["storages"][-1], months=24, down_pct=0,
-        employer="Yy Co", income=500000, contact="123")).json()
-    assert a.get("status") == "rejected", a
+def test_all_lenders_decline(client):
+    h = verified(client, "+996 777 000 111", pin="11111199000000")  # плохая или пустая история, небольшой доход
+    tk = client.get("/api/me", headers=h).json()["tunduk"]
+    a = apply(client, h, name="MacBook Air 13 M3", months=3)
+    assert a["status"] == "rejected" and all(o["status"] == "declined" for o in a["offers"]), (tk, a["offers"])
 
 
 def test_categories(client):
@@ -164,12 +209,26 @@ def test_password_auth(client):
     bad = "0000" if code != "0000" else "1111"
     assert client.post("/api/auth/check-code/register", json={"phone": ph, "code": bad}).status_code == 400
     assert client.post("/api/auth/check-code/register", json={"phone": ph, "code": code}).status_code == 200
-    assert client.post("/api/auth/register", json={"phone": ph, "code": code, "password": "short"}).status_code == 422
-    assert client.post("/api/auth/register", json={"phone": ph, "code": code, "password": "onlyletters"}).status_code == 422
-    r = client.post("/api/auth/register", json={"phone": ph, "code": code, "password": "Secret123", "name": "Нурлан Абдыкадыров"})
-    assert r.status_code == 200 and r.json()["user"]["name"] == "Нурлан Абдыкадыров"
+    reg = dict(phone=ph, code=code, password="Secret123", name="Абдыкадыров Нурлан Бакытович", pin="21003199012345", passport="id 7654321",
+               city="Ош", address="ул. Ленина 205, кв 3",
+               contacts=[{"relation": "Мама", "name": "Абдыкадырова Жылдыз", "phone": "+996 555 333 222"}, {"relation": "Брат", "name": "Абдыкадыров Улан", "phone": "+996 700 333 222"}])
+    assert client.post("/api/auth/register", json={**reg, "password": "short"}).status_code == 422
+    assert client.post("/api/auth/register", json={**reg, "password": "onlyletters"}).status_code == 422
+    assert client.post("/api/auth/register", json={**reg, "name": "Нурлан"}).status_code == 422
+    assert client.post("/api/auth/register", json={**reg, "pin": "21003201512345"}).json()["detail"] == "Рассрочка доступна с 18 до 75 лет"
+    assert client.post("/api/auth/register", json={**reg, "passport": "123"}).status_code == 422
+    assert client.post("/api/auth/register", json={**reg, "contacts": reg["contacts"][:1]}).json()["detail"] == "Укажите минимум 2 контакта членов семьи"
+    assert client.post("/api/auth/register", json={**reg, "contacts": [reg["contacts"][0]] * 2}).status_code == 422
+    assert client.post("/api/auth/register", json={**reg, "contacts": [reg["contacts"][0], {**reg["contacts"][1], "relation": "Сосед"}]}).status_code == 422
+    r = client.post("/api/auth/register", json=reg)
+    assert r.status_code == 200 and r.json() == {"registered": True, "phone": "+996 701 222 333"}  # токен не выдаётся: дальше вход
+    r = client.post("/api/auth/login", json={"phone": ph, "password": "Secret123"})
+    me = r.json()["user"]
+    assert me["name"] == "Абдыкадыров Нурлан Бакытович" and me["passport"] == "ID7654321" and len(me["contacts"]) == 2 and not me["kyc_verified"]
     old = {"Authorization": "Bearer " + r.json()["token"]}
-    assert client.post("/api/auth/login", json={"phone": ph, "password": "Secret123"}).status_code == 200
+    # контакты семьи можно изменить в профиле (минимум 2)
+    assert client.put("/api/me/contacts", json={"contacts": reg["contacts"][:1]}, headers=old).status_code == 422
+    assert len(client.put("/api/me/contacts", json={"contacts": reg["contacts"] + [{"relation": "Супруга", "name": "Айжан", "phone": "+996 777 333 222"}]}, headers=old).json()["contacts"]) == 3
     # блокировка после 5 неверных паролей
     for _ in range(5):
         client.post("/api/auth/login", json={"phone": ph, "password": "Wrong1234"})
@@ -190,18 +249,11 @@ def test_password_auth(client):
 
 
 def test_notifications_and_reminders(client):
-    h = login(client, "+996 700 555 777")
-    client.patch("/api/me", json={"name": "Уведомлений Тест", "pin": "21509199501234"}, headers=h)
-    for k in ("id", "id_back", "selfie"):
-        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
-    pid = next(p for p in client.get("/api/products").json() if p["name"] == "iPhone 15")["id"]
+    h = verified(client, "+996 700 555 777")
     assert client.post("/api/notifications/simulate", json={"scenario": "remind3"}, headers=h).status_code == 400
-    a = client.post("/api/applications", headers=h, json=dict(product_id=pid, storage="128 ГБ", months=3, down_pct=0,
-                    employer="Ала-Тоо", income=200000, contact="+996 555 000")).json()
-    code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
-    inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    inst = sign(client, h, apply(client, h, months=3))
     feed = client.get("/api/notifications", headers=h).json()
-    assert feed["unread"] == 1 and feed["items"][0]["kind"] == "contract"
+    assert feed["unread"] == 2 and feed["items"][0]["kind"] == "contract" and feed["items"][1]["title"].startswith("Одобрили")
     # напоминание за 3 дня, повтор не дублирует
     r = client.post("/api/notifications/simulate", json={"scenario": "remind3"}, headers=h).json()
     assert r["created"]["reminder"] == 1
@@ -229,10 +281,7 @@ def test_notifications_and_reminders(client):
 
 
 def test_cards_and_checkout(client):
-    h = login(client, "+996 700 444 333")
-    client.patch("/api/me", json={"name": "Картов Тест", "pin": "21509199501234"}, headers=h)
-    for k in ("id", "id_back", "selfie"):
-        client.post(f"/api/kyc/{k}", files={"file": ("x.png", io.BytesIO(b"x"), "image/png")}, headers=h)
+    h = verified(client, "+996 700 444 333")
     cards = client.get("/api/cards", headers=h).json()
     assert [c["last4"] for c in cards] == ["4821", "9104"] and cards[0]["is_default"]
     bad = lambda **kw: client.post("/api/cards", json={"number": "4111111111111111", "exp": "12/30", "cvv": "123", **kw}, headers=h)
@@ -242,11 +291,7 @@ def test_cards_and_checkout(client):
     visa = bad(make_default=True).json()
     assert visa["brand"] == "visa" and visa["is_default"] and "number" not in visa
     assert client.get("/api/me", headers=h).json()["card"] == "Visa •••• 1111"
-    pid = next(p for p in client.get("/api/products").json() if p["name"] == "iPhone 15")["id"]
-    a = client.post("/api/applications", headers=h, json=dict(product_id=pid, storage="128 ГБ", months=6, down_pct=0,
-                    employer="Ала-Тоо", income=200000, contact="+996 555 000")).json()
-    code = client.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
-    inst = client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+    inst = sign(client, h, apply(client, h, months=6))
     # оплата 2 платежей сохранённой картой с 3-D Secure
     r = client.post(f"/api/installments/{inst['id']}/checkout", json={"mode": "count", "count": 2, "card_id": cards[1]["id"]}, headers=h).json()
     assert r["tx"]["status"] == "pending" and r["tx"]["payments"] == [1, 2]
@@ -341,13 +386,9 @@ def test_owner_sellers_and_blocking(client):
 
 
 def test_new_application_snapshots_seller(client):
-    h = login(client, "+996 700 777 888")
-    client.patch("/api/me", json={"name": "Тестов Тест", "pin": "21512199512345"}, headers=h)
-    for kind in ("id", "id_back", "selfie"):
-        client.post(f"/api/kyc/{kind}", files={"file": ("a.jpg", io.BytesIO(b"\xff\xd8\xff" + b"0" * 2000), "image/jpeg")}, headers=h)
+    h = verified(client, "+996 700 777 888")
     p = next(x for x in client.get("/api/products").json() if x["name"] == "iPhone 15")
-    a = client.post("/api/applications", json=dict(product_id=p["id"], storage=p["storages"][0], months=6, down_pct=0, employer="Ала-Тоо",
-                                                    income=200000, contact="+996 550 987 654"), headers=h).json()
+    a = apply(client, h, months=6, choose=False)
     assert a["number"] not in {x["number"] for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["demo"]}
     row = next(x for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["id"] == a["id"])
     assert row["seller_id"] == p["seller_id"] and row["commission_pct"] == 5.0 and not row["demo"]

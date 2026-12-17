@@ -22,6 +22,14 @@ class User(Base):
     kyc_selfie: Mapped[str | None] = mapped_column(String(255), nullable=True)
     kyc_id_back: Mapped[str | None] = mapped_column(String(255), nullable=True)
     pin: Mapped[str | None] = mapped_column(String(14), nullable=True)  # персональный идентификационный номер КР
+    passport: Mapped[str | None] = mapped_column(String(12), nullable=True)  # номер ID-карты, например ID1234567
+    city: Mapped[str] = mapped_column(String(40), default="")
+    address: Mapped[str] = mapped_column(String(160), default="")  # адрес проживания
+    contacts: Mapped[list] = mapped_column(JSON, default=list)  # контакты семьи: [{"relation", "name", "phone"}]
+    kyc_verified: Mapped[bool] = mapped_column(Boolean, default=False)  # идентификация пройдена (документы + Түндүк)
+    tunduk: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # ответ Түндүк: прописка, Соцфонд, кредитная история
+    kyc_selfie_doc: Mapped[str | None] = mapped_column(String(255), nullable=True)  # селфи с документом при оформлении
+    selfie_doc_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     card: Mapped[str] = mapped_column(String(60), default="Элкарт •••• 4821")
     password_hash: Mapped[str | None] = mapped_column(String(200), nullable=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
@@ -95,6 +103,7 @@ class Product(Base):
     colors: Mapped[list] = mapped_column(JSON, default=list)  # [{"name": .., "hex": ..}]
     popular: Mapped[int] = mapped_column(Integer, default=5)
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
+    seller: Mapped["Seller | None"] = relationship()
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)  # удалён продавцом: скрыт везде, остаётся в истории продаж
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -121,7 +130,10 @@ class Application(Base):
     score: Mapped[int] = mapped_column(Integer, default=0)
     score_note: Mapped[str] = mapped_column(String(255), default="")
     # new | review | approved | rejected | signed
-    status: Mapped[str] = mapped_column(String(12), default="new")
+    status: Mapped[str] = mapped_column(String(12), default="new")  # offers — ждёт выбора кредитора; approved — выбран, ждёт подписи
+    contact_info: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # контактное лицо по заявке {"relation", "name", "phone"}
+    offers: Mapped[list] = mapped_column(JSON, default=list)  # ответы банков и МКК
+    lender: Mapped[str | None] = mapped_column(String(20), nullable=True)  # выбранный кредитор
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
     commission_pct: Mapped[float] = mapped_column(Float, default=0.0)  # комиссия продавца на момент сделки
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
