@@ -120,6 +120,7 @@ function awaitingView(a) {
     <div class="steps-v"><div><b>1</b><span>Приходите в магазин${a.down_amount ? ` и внесите первый взнос ${fmt(a.down_amount)}` : ''}</span></div><div><b>2</b><span>Продавец проверит товар с вами и покажет QR-код</span></div><div><b>3</b><span>Нажмите «Сканер» в центре нижнего меню, отсканируйте QR и подпишите акт</span></div></div>
     <button class="btn btn-primary" onclick="openScanner()">${I('qr', 20, 2)}Открыть сканер</button>
     <button class="btn btn-ghost" style="margin-top:10px" onclick="cancelAwaiting()">Отказаться от покупки</button>
+    <button class="btn btn-ghost" style="margin-top:10px" onclick="openOrders('active')">${I('bag', 18, 1.8)}Все мои заказы</button>
     <div class="secure">${I('shield', 14, 2)}Пока товар не выдан, долга нет и деньги продавцу не перечисляются</div></div>`;
 }
 function cancelAwaiting() {

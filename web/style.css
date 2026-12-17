@@ -922,3 +922,25 @@ details.act-text p { font-size: 12px; color: var(--ink-2); line-height: 1.5; mar
 .ho-done { width: 80px; height: 80px; border-radius: 50%; margin: 6px auto 12px; background: var(--brand-50); color: var(--brand); display: flex; align-items: center; justify-content: center; }
 .o-actbtn { display: inline-flex; gap: 4px; align-items: center; margin-top: 4px; font-size: 12px; color: var(--brand); font-weight: 600; }
 .scan-code .input::placeholder { letter-spacing: 0; font-weight: 400; color: #6B767E; }
+
+/* ---------- мои заказы ---------- */
+.chip .cnt { opacity: .6; margin-left: 3px; }
+.await-strip { width: 100%; text-align: left; display: flex; gap: 12px; align-items: center; background: var(--accent-50); border-color: var(--accent); color: var(--amber-ink); }
+.await-strip b { color: var(--ink); font-size: 14px; } .await-strip .s { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.order-card { cursor: pointer; }
+.order-card.dead { opacity: .7; }
+.oc-top { display: flex; gap: 10px; align-items: center; }
+.oc-top .th { width: 46px; height: 52px; border-radius: 10px; background: var(--img-bg); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.oc-top .n { font-weight: 600; font-size: 14px; } .oc-top .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.stages { display: grid; grid-template-columns: repeat(4, 1fr); margin: 14px 0 10px; }
+.stages div { position: relative; text-align: center; font-size: 10.5px; color: var(--muted); line-height: 1.25; }
+.stages i { display: block; width: 12px; height: 12px; border-radius: 50%; margin: 0 auto 5px; background: var(--line); position: relative; z-index: 1; }
+.stages div::before { content: ""; position: absolute; top: 5px; left: -50%; right: 50%; height: 2px; background: var(--line); }
+.stages div:first-child::before { display: none; }
+.stages div.done i, .stages div.done::before, .stages div.cur::before { background: var(--brand); }
+.stages div.cur i { background: var(--surface); box-shadow: inset 0 0 0 3px var(--accent); }
+.stages div.done span, .stages div.cur span { color: var(--ink-2); font-weight: 500; }
+.oc-bot { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; }
+.oc-bot .s { color: var(--ink-2); }
+.order-card .btn { margin-top: 10px; height: 42px; font-size: 14px; }
+.oc-bot b { white-space: nowrap; } .oc-bot .s { min-width: 0; }

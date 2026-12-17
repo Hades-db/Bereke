@@ -8,7 +8,7 @@ const S = {
   screen: 'splash', sec: false, af: null, pin: null, onb: 0,
   notifs: [], unread: 0, lastNid: 0, ns: null, nset: false,
   pay: null, cards: [], txs: [], cardsScr: false, histAll: false,
-  scan: null, act: null, kycScr: false, kycLater: false, kycRun: null, kycDone: false, kycBack: null, pdScr: false, ctScr: false, ctEdit: null,
+  scan: null, act: null, apps: [], ordersScr: false, ordF: 'active', fromOrders: false, kycScr: false, kycLater: false, kycRun: null, kycDone: false, kycBack: null, pdScr: false, ctScr: false, ctEdit: null,
   instId: null, chat: false, chatLog: null, notifSeen: false, resendUntil: 0, resendFn: null,
 };
 const $ = (id) => document.getElementById(id);
@@ -64,16 +64,19 @@ async function loadUser() {
   S.me = await API.get('/me');
   const [inst, apps] = await Promise.all([API.get('/installments'), API.get('/applications')]);
   S.installments = inst;
-  S.application = apps.find((a) => ['awaiting', 'offers', 'review', 'approved', 'rejected'].includes(a.status)) || null;
+  S.apps = apps;
+  const cur = S.application && apps.find((a) => a.id === S.application.id);  // открытый заказ не подменяем другим
+  S.application = cur && ['awaiting', 'offers', 'review', 'approved', 'rejected', 'canceled'].includes(cur.status) ? cur : apps.find((a) => ['awaiting', 'offers', 'review', 'approved'].includes(a.status)) || null;
   await Promise.all([loadNotifySettings(), loadNotifs(true), loadPayData()]);
 }
 
 /* ---------- router ---------- */
-function goTab(t) { if (S.scan) stopCamera(); go(() => { S.scan = null; S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; S.nset = false; S.pay = null; S.cardsScr = false; S.kycScr = false; S.pdScr = false; S.ctScr = false; S.ctEdit = null; }); }
+function goTab(t) { if (S.scan) stopCamera(); go(() => { S.scan = null; S.ordersScr = false; S.fromOrders = false; S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; S.nset = false; S.pay = null; S.cardsScr = false; S.kycScr = false; S.pdScr = false; S.ctScr = false; S.ctEdit = null; }); }
 function back() {
   if (S.pay) return payBack();
   go(() => {
     if (S.chat) S.chat = false;
+    else if (S.flow && S.fromOrders) { S.flow = false; S.fromOrders = false; S.ordersScr = true; }
     else if (S.pdScr) S.pdScr = false;
     else if (S.ctScr) { S.ctScr = false; S.ctEdit = null; }
     else if (S.kycScr) { S.kycScr = false; S.kycBack = null; }
@@ -88,7 +91,7 @@ function back() {
 }
 function render() {
   const el = $('screen'), y = el.scrollTop;
-  const hl = S.active || S.flow ? 'catalog' : S.instId ? 'payments' : S.sec || S.nset || S.cardsScr || S.pdScr || S.ctScr || S.kycScr ? 'profile' : S.pay ? 'payments' : S.tab;
+  const hl = S.ordersScr ? 'profile' : S.active || S.flow ? 'catalog' : S.instId ? 'payments' : S.sec || S.nset || S.cardsScr || S.pdScr || S.ctScr || S.kycScr ? 'profile' : S.pay ? 'payments' : S.tab;
   const kycGate = !!(S.me && !S.screen && !S.me.kyc_verified && !S.kycLater) || !!(S.me && (S.kycRun || S.kycDone));
   const tabs = [['home', 'home', 'Главная'], ['catalog', 'grid', 'Каталог'], ['payments', 'wallet', 'Платежи'], ['profile', 'user', 'Профиль']];
   const pending = !!(S.draft || S.application);
@@ -101,6 +104,7 @@ function render() {
   else if (authScreen) { S.screen = authScreen; el.innerHTML = authRender(); }
   else if (S.scan && S.me && !authScreen) el.innerHTML = scannerView();
   else if (S.act && S.me && !authScreen) el.innerHTML = actView();
+  else if (S.ordersScr && S.me && !authScreen) el.innerHTML = ordersView();
   else if (S.pdScr) el.innerHTML = personalView();
   else if (kycGate || S.kycScr) el.innerHTML = kycView();
   else if (S.chat) el.innerHTML = chatView();
@@ -174,7 +178,9 @@ function homeView() {
     ${S.me.kyc_verified ? '' : `<button class="card kyc-banner" onclick="go(()=>{S.kycScr=true})"><div class="ic">${I('id', 22, 1.8)}</div><div class="grow"><b>Пройдите идентификацию</b><div class="s">ID-карта и селфи — 2 минуты. Без неё заявку не отправить</div></div><span>${I('right', 18, 2)}</span></button>`}
     <div class="limit-hero"><div class="orn">${Brand.mark(120, '#fff')}</div><div class="k">Ваш лимит рассрочки</div><div class="v num">${fmt(available())}</div>
       <div class="s">Одна заявка — ответы 6 банков, МФК и МКК</div><button class="btn" onclick="goTab('catalog')">Выбрать технику</button></div>
-    ${appCard ? `<button class="card" style="width:100%;text-align:left;display:flex;gap:12px;align-items:center" onclick="go(()=>{S.flow=true})">
+    ${(S.apps || []).filter((x) => ACTIVE.includes(x.status)).length > 1 ? (() => { const act = S.apps.filter((x) => ACTIVE.includes(x.status)), w = act.filter((x) => x.status === 'awaiting').length;
+      return `<button class="card" style="width:100%;text-align:left;display:flex;gap:12px;align-items:center" onclick="openOrders('active')"><div class="next-card" style="border:0;padding:0;margin:0"><div class="ico">${I('bag', 20, 2)}</div></div>
+      <div style="flex:1;min-width:0"><span class="badge badge-solid">${act.length} ${plural(act.length, 'заказ', 'заказа', 'заказов')} в работе</span><div style="font-weight:600;margin-top:6px">Мои заказы</div><div class="subtitle">${w ? `${w} ждут получения в магазине` : 'Выберите банк или подпишите договор'}</div></div><span class="muted">${I('right', 18, 2)}</span></button>`; })() : appCard ? `<button class="card" style="width:100%;text-align:left;display:flex;gap:12px;align-items:center" onclick="go(()=>{S.flow=true})">
       <div class="next-card" style="border:0;padding:0;margin:0"><div class="ico">${I(appCard[0], 20, 2)}</div></div>
       <div style="flex:1;min-width:0"><span class="badge ${appCard[1]}">${appCard[2]}</span><div style="font-weight:600;margin-top:6px">${esc(appCard[3])}</div><div class="subtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(appCard[4])}</div></div>
       <span class="muted">${I('right', 18, 2)}</span></button>` : ''}
@@ -256,7 +262,6 @@ function productView() {
 const stepbar = (n, t = 3) => `<div class="stepbar"><div class="top"><span>Шаг ${n} из ${t}</span><b>${Math.round(n / t * 100)}%</b></div><div class="track"><i style="width:${Math.round(n / t * 100)}%"></i></div></div>`;
 function startApplication() {
   if (!S.me.kyc_verified) { toast('Сначала пройдите идентификацию по ID-карте', true); return go(() => { S.kycScr = true; S.kycBack = 'product'; }); }
-  if (S.application && ['offers', 'approved'].includes(S.application.status) && !confirm('У вас уже есть заявка в работе. Заменить её новой?')) return;
   go(() => {
     S.draft = { product: S.active, color: S.color, storage: S.storage, months: S.months, down: S.down, calc: S.calc };
     S.application = null; S.step = 1; S.flow = true; S.active = null;
@@ -364,7 +369,7 @@ async function submitApplication() {
     req.catch(() => {});
     S.scoring = { step: 0 }; render(); $('screen').scrollTop = 0;
     for (let i = 1; i <= SCORE_STEPS.length; i++) { await sleep(600); S.scoring.step = i; render(); }
-    S.application = await req; S.draft = null; S.signFor = null; S.me = await API.get('/me'); loadNotifs(true);
+    S.application = await req; S.draft = null; S.signFor = null; S.me = await API.get('/me'); S.apps = await API.get('/applications'); loadNotifs(true);
   } catch (e) { toast(e.message, true); }
   S.scoring = null; render(); $('screen').scrollTop = 0;
 }
@@ -383,7 +388,7 @@ function offersView(a) {
     <div class="secure">${I('shield', 14, 2)}Названия банков и МКК в демо вымышленные</div></div>`;
 }
 function chooseLender(code) {
-  act(async () => { S.application = await API.post(`/applications/${S.application.id}/choose`, { lender: code }); S.signFor = null; $('screen').scrollTop = 0; });
+  act(async () => { S.application = await API.post(`/applications/${S.application.id}/choose`, { lender: code }); S.signFor = null; S.apps = await API.get('/applications'); $('screen').scrollTop = 0; });
 }
 function rejectedView(a) {
   const no = a.offers || [];
@@ -442,7 +447,7 @@ function sign() {
   act(async () => {
     try {
       S.application = await API.post(`/applications/${S.application.id}/sign`, { code });
-      S.signCode = ''; $('screen').scrollTop = 0; loadNotifs(true); toast('Договор подписан. Заберите товар в магазине');
+      S.signCode = ''; $('screen').scrollTop = 0; loadNotifs(true); S.apps = await API.get('/applications'); toast('Договор подписан. Заберите товар в магазине');
     } finally { signing = false; }
   });
 }
@@ -460,6 +465,7 @@ function contractCard(i, clickable) {
 function paymentsView() {
   const next = S.installments.filter((i) => i.status === 'Активна' && i.next_date).sort((a, b) => a.next_date.localeCompare(b.next_date))[0];
   return `${navbar('Платежи', { backBtn: false, right: bellBtn() })}<div class="sec">
+    ${(S.apps || []).some((x) => x.status === 'awaiting') ? `<button class="card await-strip" onclick="openOrders('active')">${I('qr', 22, 2)}<div class="grow"><b>${S.apps.filter((x) => x.status === 'awaiting').length} ${plural(S.apps.filter((x) => x.status === 'awaiting').length, 'заказ ждёт', 'заказа ждут', 'заказов ждут')} получения</b><div class="s">График начнётся после выдачи товара · Мои заказы</div></div><span>${I('right', 18, 2)}</span></button>` : ''}
     ${next ? `<div class="next-card"><div class="ico">${I('calendar', 20, 1.9)}</div><div style="flex:1"><div class="subtitle" style="margin:0">Ближайший платёж · ${dLong(next.next_date)}</div>
       <div style="font-size:20px;font-weight:700" class="num">${fmt(next.next_amount)}</div></div><button class="btn btn-primary btn-sm" onclick="openPay(${next.id})">Оплатить</button></div>` : ''}
     <button class="remind-row" onclick="openCards()">${I('card', 18, 1.9)}<span class="grow">Автосписание: <b style="color:var(--ink)">${esc(S.me.card)}</b></span><b>Карты</b></button>
@@ -522,6 +528,7 @@ function profileView() {
       ${li('user', 'Личные данные', esc(m.city || ''), 'go(()=>{S.pdScr=true})')}
       ${li('chat', 'Контакты семьи', `${(m.contacts || []).length}`, 'go(()=>{S.ctScr=true;S.ctEdit=null})')}
       ${li('id', 'Идентификация', ok ? '<span class="badge badge-green">Пройдена</span>' : '<span class="badge badge-amber">Пройти</span>', 'go(()=>{S.kycScr=true})')}
+      ${li('bag', 'Мои заказы', (() => { const n = (S.apps || []).filter((x) => ACTIVE.includes(x.status)).length; return n ? `<span class="badge badge-amber">${n} в работе</span>` : `${(S.apps || []).length}`; })(), "openOrders()")}
       ${li('docs', 'Мои договоры', active ? `<span class="badge badge-green">${active} ${plural(active, 'активный', 'активных', 'активных')}</span>` : `${S.installments.length}`, "goTab('payments')")}
       ${li('bell', 'Уведомления', S.unread ? `<span class="badge badge-red">${S.unread}</span>` : ((S.ns || {}).days || []).length ? 'Напоминания вкл.' : '', 'go(()=>{S.nset=true})')}
       ${li('card', 'Мои карты', `${(S.cards || []).length} · ${esc((m.card || '').replace(' •••• ', ' ··'))}`, 'openCards()')}
