@@ -4,11 +4,11 @@ import os
 import random
 import secrets
 import uuid
-from datetime import datetime, timedelta, date
+from datetime import timedelta, date
 from pathlib import Path
 
 from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
@@ -35,7 +35,6 @@ DEMO_PROFILE = {  # демо-клиент зарегистрирован, но �
     "contacts": [{"relation": "Мама", "name": "Токтогулова Гульнара", "phone": "+996555123789"},
                  {"relation": "Супруга", "name": "Токтогулова Айпери", "phone": "+996700456321"}],
 }
-OWNER_PHONE, OWNER_PASSWORD = "+996700000000", "Owner2026"  # владелец: панель owner.html, вход по паролю + SMS-код
 DEMO_HISTORY = os.getenv("BEREKE_DEMO_HISTORY", "1") == "1"  # загрузить демо-историю бизнеса в пустую базу
 BLOCKED_MSG = "Аккаунт заблокирован. Обратитесь в поддержку Bereke: +996 312 000 000"
 
@@ -107,13 +106,6 @@ def current_user(authorization: str = Header(default=""), db: DB = Depends(get_d
     user = db.get(User, s.user_id)
     if user.blocked:
         raise HTTPException(403, BLOCKED_MSG)
-    return user
-
-
-def admin_user(user: User = Depends(current_user)) -> User:
-    """Операции Bereke (модерация заявок, напоминания, лимиты) — в панели владельца."""
-    if user.role != "owner":
-        raise HTTPException(403, "Только для владельца Bereke")
     return user
 
 
@@ -190,8 +182,6 @@ def verify(body: VerifyIn, db: DB = Depends(get_db)):
     user = db.scalars(select(User).where(User.phone == phone)).first()
     if user and user.blocked:
         raise HTTPException(403, BLOCKED_MSG)
-    if user and user.role == "owner":
-        raise HTTPException(403, "Владелец входит по паролю и SMS-коду")
     if not user:  # аккаунт создаётся только регистрацией (личные данные + контакты семьи)
         raise HTTPException(404, "Аккаунт с этим номером не найден — зарегистрируйтесь")
     token = secrets.token_hex(24)
@@ -248,20 +238,6 @@ def login(body: LoginIn, db: DB = Depends(get_db)):
     user.failed_logins, user.locked_until = 0, None
     if user.blocked:
         db.commit()
-        raise HTTPException(403, BLOCKED_MSG)
-    if user.role == "owner":  # второй фактор: код из SMS на телефон владельца
-        db.commit()
-        code = create_otp(db, phone, "2fa")
-        return {"need_2fa": True, "phone": fmt_phone(phone), **({"dev_code": code} if DEV_MODE else {})}
-    return new_session(db, user)
-
-
-@app.post("/api/auth/2fa")
-def login_2fa(body: VerifyIn, db: DB = Depends(get_db)):
-    phone = norm_phone(body.phone)
-    check_otp(db, phone, "2fa", body.code.strip())
-    user = find_user(db, phone)
-    if not user or user.blocked:
         raise HTTPException(403, BLOCKED_MSG)
     return new_session(db, user)
 
@@ -383,9 +359,6 @@ def register(body: RegisterIn, db: DB = Depends(get_db)):
 @app.post("/api/auth/reset/start")
 def reset_start(body: PhoneIn, db: DB = Depends(get_db)):
     phone = norm_phone(body.phone)
-    owner = find_user(db, phone)
-    if owner and owner.role == "owner":
-        raise HTTPException(403, "Пароль владельца восстанавливается только через службу безопасности")
     if not find_user(db, phone):
         raise HTTPException(404, "Аккаунт с этим номером не найден — зарегистрируйтесь")
     code = create_otp(db, phone, "reset")
@@ -976,75 +949,7 @@ def simulate(body: SimulateIn, user: User = Depends(current_user), db: DB = Depe
     return {"date": when.isoformat(), "created": stats}
 
 
-# ---------- admin ----------
-@app.get("/api/admin/stats")
-def admin_stats(_: User = Depends(admin_user), db: DB = Depends(get_db)):
-    issued = db.scalar(select(func.coalesce(func.sum(Application.total), 0)).where(Application.status == "signed")) or 0
-    by_status = dict(db.execute(select(Application.status, func.count()).group_by(Application.status)).all())
-    today = date.today()
-    overdue = db.scalar(
-        select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.paid_at.is_(None), Payment.due_date < today)
-    ) or 0
-    outstanding = db.scalar(select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.paid_at.is_(None))) or 0
-    return {
-        "issued_total": round(issued), "applications": by_status,
-        "overdue_amount": overdue, "outstanding": outstanding,
-        "npl_pct": round(overdue / outstanding * 100, 1) if outstanding else 0.0,
-        "products": db.scalar(select(func.count(Product.id)).where(Product.active == True)),  # noqa: E712
-        "notifications": db.scalar(select(func.count(Notification.id))) or 0,
-        "sms_sent": db.scalar(select(func.count(Notification.id)).where(Notification.sms == True)) or 0,  # noqa: E712
-    }
-
-
-@app.get("/api/admin/applications")
-def admin_applications(status: str | None = None, _: User = Depends(admin_user), db: DB = Depends(get_db)):
-    q = select(Application).order_by(Application.id.desc())
-    if status:
-        q = q.where(Application.status == status)
-    return [application_out(a, admin=True) for a in db.scalars(q)]
-
-
-@app.post("/api/admin/applications/{app_id}/{decision}")
-def admin_decide(app_id: int, decision: str, _: User = Depends(admin_user), db: DB = Depends(get_db)):
-    if decision not in ("approve", "reject"):
-        raise HTTPException(404, "Неизвестное действие")
-    a = db.get(Application, app_id)
-    if not a:
-        raise HTTPException(404, "Заявка не найдена")
-    if a.status not in ("review", "new"):
-        raise HTTPException(400, "Заявка уже обработана")
-    a.status = "approved" if decision == "approve" else "rejected"
-    if decision == "approve":
-        N.notify(db, a.user, "status", "Заявка одобрена", f"{a.device}: {N.money(a.monthly)} × {a.months} мес. Подпишите договор в приложении.")
-    else:
-        N.notify(db, a.user, "status", "Заявка отклонена", f"К сожалению, по заявке {a.number} отказ. Попробуйте другую модель или срок.")
-    db.commit()
-    return application_out(a, admin=True)
-
-
-class RunRemindersIn(BaseModel):
-    date: str | None = None
-
-
-@app.post("/api/admin/reminders/run")
-def admin_run_reminders(body: RunRemindersIn, _: User = Depends(admin_user), db: DB = Depends(get_db)):
-    try:
-        when = date.fromisoformat(body.date) if body.date else date.today()
-    except ValueError:
-        raise HTTPException(422, "Дата в формате ГГГГ-ММ-ДД")
-    return {"date": when.isoformat(), "created": N.generate_reminders(db, when)}
-
-
-@app.get("/api/admin/upcoming")
-def admin_upcoming(days: int = 14, _: User = Depends(admin_user), db: DB = Depends(get_db)):
-    today = date.today()
-    rows = db.execute(select(Payment, Installment).join(Installment, Payment.installment_id == Installment.id).where(
-        Payment.paid_at.is_(None), Installment.status == "active", Payment.due_date <= today + timedelta(days=days))
-        .order_by(Payment.due_date)).all()
-    return [{"due_date": p.due_date.isoformat(), "days": (p.due_date - today).days, "amount": p.amount, "number": i.application.number,
-             "client": i.application.user.name or "—", "phone": fmt_phone(i.application.user.phone), "auto_pay": i.auto_pay} for p, i in rows]
-
-
+# ---------- catalog input (кабинет продавца) ----------
 class ColorIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     hex: str = "#27272A"
@@ -1065,60 +970,6 @@ class ProductIn(BaseModel):
     popular: int = 5
     active: bool = True
     seller_id: int | None = None
-
-
-@app.get("/api/admin/products")
-def admin_products(_: User = Depends(admin_user), db: DB = Depends(get_db)):
-    names = dict(db.execute(select(Seller.id, Seller.name)).all())
-    return [{**product_out(p), "seller": names.get(p.seller_id, "")} for p in db.scalars(select(Product).order_by(Product.id))]
-
-
-@app.get("/api/admin/sellers")
-def admin_sellers(_: User = Depends(admin_user), db: DB = Depends(get_db)):
-    return [{"id": s.id, "name": s.name, "status": s.status} for s in db.scalars(select(Seller).order_by(Seller.name))]
-
-
-@app.post("/api/admin/products")
-def admin_add_product(body: ProductIn, _: User = Depends(admin_user), db: DB = Depends(get_db)):
-    if body.category not in CATEGORY_IDS:
-        raise HTTPException(422, "Неизвестная категория")
-    if body.seller_id and not db.get(Seller, body.seller_id):
-        raise HTTPException(422, "Неизвестный продавец")
-    p = Product(**body.model_dump())
-    db.add(p)
-    db.commit()
-    return product_out(p)
-
-
-@app.put("/api/admin/products/{pid}")
-def admin_edit_product(pid: int, body: ProductIn, _: User = Depends(admin_user), db: DB = Depends(get_db)):
-    p = db.get(Product, pid)
-    if not p:
-        raise HTTPException(404, "Товар не найден")
-    for k, v in body.model_dump().items():
-        setattr(p, k, v)
-    db.commit()
-    return product_out(p)
-
-
-class LimitIn(BaseModel):
-    credit_limit: int = Field(gt=0, le=10_000_000)
-
-
-@app.get("/api/admin/clients")
-def admin_clients(_: User = Depends(admin_user), db: DB = Depends(get_db)):
-    return [{"id": u.id, "name": u.name, "phone": fmt_phone(u.phone), "credit_limit": u.credit_limit}
-            for u in db.scalars(select(User).where(User.role == "client").order_by(User.id.desc()))]
-
-
-@app.put("/api/admin/clients/{uid}/limit")
-def admin_set_limit(uid: int, body: LimitIn, _: User = Depends(admin_user), db: DB = Depends(get_db)):
-    u = db.get(User, uid)
-    if not u:
-        raise HTTPException(404, "Клиент не найден")
-    u.credit_limit = body.credit_limit
-    db.commit()
-    return {"id": u.id, "credit_limit": u.credit_limit}
 
 
 # ---------- seed & static ----------
@@ -1198,8 +1049,6 @@ def seed(db: DB):
                            colors=[{"name": c, "hex": h} for c, h in cols]))
     if not find_user(db, DEMO_PHONE):
         db.add(User(phone=DEMO_PHONE, password_hash=services.hash_password(DEMO_PASSWORD), **DEMO_PROFILE))
-    if not find_user(db, OWNER_PHONE):
-        db.add(User(phone=OWNER_PHONE, name="Владелец Bereke", role="owner", password_hash=services.hash_password(OWNER_PASSWORD)))
     db.commit()
     if DEMO_HISTORY:
         history.load(db, WEB_DIR / "demo-history.json")
@@ -1218,15 +1067,8 @@ def admin_page():
     return FileResponse(WEB_DIR / "admin.html")
 
 
-@app.get("/owner")
-def owner_page():
-    return FileResponse(WEB_DIR / "owner.html")
-
-
-from .owner import router as owner_router  # noqa: E402  (импорт после зависимостей, на которые ссылается роутер)
-from .seller import router as seller_router  # noqa: E402
+from .seller import router as seller_router  # noqa: E402  (импорт после зависимостей, на которые ссылается роутер)
 from .handover import router as handover_router, expire_awaiting  # noqa: E402
-app.include_router(owner_router)
 app.include_router(seller_router)
 app.include_router(handover_router)
 

@@ -101,7 +101,7 @@ def test_auth_wrong_code_and_unauth(client):
     r = client.post("/api/auth/verify", json={"phone": "+996700111222", "code": "abcd"})
     assert r.status_code == 400
     assert client.get("/api/me").status_code == 401
-    assert client.get("/api/admin/stats").status_code == 401
+    assert client.get("/api/installments").status_code == 401
     code = client.post("/api/auth/request-otp", json={"phone": "+996700111222"}).json()["dev_code"]
     r = client.post("/api/auth/verify", json={"phone": "+996700111222", "code": code})
     assert r.status_code == 404 and "зарегистрируйтесь" in r.json()["detail"]  # аккаунт создаётся только регистрацией
@@ -164,24 +164,12 @@ def test_full_flow(client):
     assert client.post(f"/api/installments/{inst['id']}/pay", headers=h).status_code == 400
 
 
-def test_scoring_review_and_admin(client):
+def test_no_owner_panel(client):
+    # панель владельца убрана: служебных API и аккаунта владельца нет
     h = verified(client, "+996 555 111 000")
-    adm = owner_login(client)
-    a = next(x for x in client.get("/api/admin/applications?status=review", headers=adm).json())  # из демо-истории
-    assert client.get("/api/admin/stats", headers=h).status_code == 403
-    adm = owner_login(client)
-    r = client.post(f"/api/admin/applications/{a['id']}/approve", headers=adm).json()
-    assert r["status"] == "approved" and r["kyc"] == "Проверен"
-    assert client.post(f"/api/admin/applications/{a['id']}/reject", headers=adm).status_code == 400
-    stats = client.get("/api/admin/stats", headers=adm).json()
-    assert "npl_pct" in stats
-
-    p = client.post("/api/admin/products", headers=adm, json=dict(
-        brand="Apple", name="iPhone 16", price=96900, color_name="Ультрамарин", color_hex="#3B82F6",
-        storages=["128 ГБ"])).json()
-    assert any(x["id"] == p["id"] for x in client.get("/api/products").json())
-    cid = client.get("/api/admin/clients", headers=adm).json()[0]["id"]
-    assert client.put(f"/api/admin/clients/{cid}/limit", json={"credit_limit": 200000}, headers=adm).status_code == 200
+    for path in ("/api/admin/stats", "/api/admin/applications", "/api/owner/dataset"):
+        assert client.get(path, headers=h).status_code == 404
+    assert client.post("/api/auth/login", json={"phone": "+996 700 000 000", "password": "Owner2026"}).status_code == 401
 
 
 def test_all_lenders_decline(client):
@@ -289,10 +277,6 @@ def test_notifications_and_reminders(client):
     assert client.get("/api/notifications", headers=h).json()["items"][0]["kind"] == "paid"
     client.post("/api/notifications/read", json={}, headers=h)
     assert client.get("/api/notifications", headers=h).json()["unread"] == 0
-    adm = owner_login(client)
-    assert "reminder" in client.post("/api/admin/reminders/run", json={}, headers=adm).json()["created"]
-    assert isinstance(client.get("/api/admin/upcoming?days=120", headers=adm).json(), list)
-    assert client.get("/api/admin/stats", headers=adm).json()["notifications"] > 0
 
 
 def test_cards_and_checkout(client):
@@ -336,79 +320,6 @@ def test_cards_and_checkout(client):
     assert ok["installment"]["status"] == "Погашена" and ok["tx"]["kind"] == "early"
 
 
-def owner_login(c):
-    r = c.post("/api/auth/login", json={"phone": "+996 700 000 000", "password": "Owner2026"})
-    assert r.status_code == 200 and r.json()["need_2fa"]
-    assert c.post("/api/auth/2fa", json={"phone": "+996700000000", "code": "0000" if r.json()["dev_code"] != "0000" else "1111"}).status_code == 400
-    r = c.post("/api/auth/login", json={"phone": "+996 700 000 000", "password": "Owner2026"})
-    r = c.post("/api/auth/2fa", json={"phone": "+996700000000", "code": r.json()["dev_code"]})
-    assert r.status_code == 200 and r.json()["user"]["role"] == "owner"
-    return {"Authorization": "Bearer " + r.json()["token"]}
-
-
-def test_owner_access_and_dataset(client):
-    # владелец не входит по одному SMS-коду и не сбрасывает пароль по SMS
-    client.post("/api/auth/request-otp", json={"phone": "+996700000000"})
-    assert client.post("/api/auth/reset/start", json={"phone": "+996700000000"}).status_code == 403
-    seller = login(client, "+996 555 100 101")
-    assert client.get("/api/owner/dataset", headers=seller).status_code == 403
-    assert client.get("/api/admin/applications", headers=seller).status_code == 403
-    h = owner_login(client)
-    assert client.get("/api/admin/stats", headers=h).status_code == 200  # владельцу доступна и CRM
-    d = client.get("/api/owner/dataset", headers=h).json()
-    assert len(d["sellers"]) == 10 and len(d["apps"]) >= 290 and d["payouts"]
-    signed = [a for a in d["apps"] if a["status"] == "signed" and a["demo"]]
-    assert signed and all(a["inst"] and a["seller_id"] and a["commission_pct"] > 0 for a in signed)
-    # история согласована: оплачено всё, что не в просрочке и не в будущем; есть просрочка и досрочные погашения
-    today = __import__("datetime").date.today().isoformat()
-    overdue = [p for p in d["payments"] if p[4] is None and p[2] < today]
-    assert overdue and any(t[4] == "early" for t in d["txs"]) and any(t[5] == "declined" for t in d["txs"])
-    # выплаты продавцам не превышают их долю по договорам
-    for s in d["sellers"]:
-        owed = sum(a["price"] - a["down"] - services.commission(a["price"], a["commission_pct"]) for a in signed if a["seller_id"] == s["id"])
-        assert sum(p["amount"] for p in d["payouts"] if p["seller_id"] == s["id"]) <= owed
-
-
-def test_owner_sellers_and_blocking(client):
-    h = owner_login(client)
-    d = client.get("/api/owner/dataset", headers=h).json()
-    # продавец на проверке: его товары не на витрине
-    s = client.post("/api/owner/sellers", json={"name": "Тест Маркет", "inn": "01234567890123", "commission_pct": 4.5}, headers=h).json()
-    assert s["status"] == "pending"
-    assert client.post("/api/owner/sellers", json={"name": "X", "inn": "123"}, headers=h).status_code == 422
-    seller = next(x for x in d["sellers"] if x["name"] == "ГеймХаб")
-    n_before = len(client.get("/api/products").json())
-    assert client.put(f"/api/owner/sellers/{seller['id']}", json={"status": "blocked"}, headers=h).json()["status"] == "blocked"
-    assert len(client.get("/api/products").json()) == n_before - 4
-    assert client.post(f"/api/owner/sellers/{seller['id']}/payout", headers=h).status_code == 400
-    client.put(f"/api/owner/sellers/{seller['id']}", json={"status": "active", "commission_pct": 6}, headers=h)
-    assert len(client.get("/api/products").json()) == n_before
-    # выплата: создаётся на остаток, повторная — нечего платить
-    r = client.post(f"/api/owner/sellers/{seller['id']}/payout", headers=h)
-    if r.status_code == 200:
-        assert r.json()["amount"] > 0 and r.json()["reference"].startswith("ПП-")
-    assert client.post(f"/api/owner/sellers/{seller['id']}/payout", headers=h).status_code == 400
-    # блокировка пользователя завершает сессии и запрещает вход
-    uh = login(client, "+996 700 555 444")
-    uid = client.get("/api/me", headers=uh).json()["id"]
-    assert client.put(f"/api/owner/users/{uid}", json={"blocked": True, "credit_limit": 90000}, headers=h).json() == {"id": uid, "credit_limit": 90000, "blocked": True}
-    assert client.get("/api/me", headers=uh).status_code == 401
-    client.post("/api/auth/request-otp", json={"phone": "+996700555444"})
-    code = client.post("/api/auth/request-otp", json={"phone": "+996700555444"}).json()["dev_code"]
-    assert client.post("/api/auth/verify", json={"phone": "+996700555444", "code": code}).status_code == 403
-    client.put(f"/api/owner/users/{uid}", json={"blocked": False}, headers=h)
-    assert login(client, "+996 700 555 444")
-
-
-def test_new_application_snapshots_seller(client):
-    h = verified(client, "+996 700 777 888")
-    p = next(x for x in client.get("/api/products").json() if x["name"] == "iPhone 15")
-    a = apply(client, h, months=6, choose=False)
-    assert a["number"] not in {x["number"] for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["demo"]}
-    row = next(x for x in client.get("/api/owner/dataset", headers=owner_login(client)).json()["apps"] if x["id"] == a["id"])
-    assert row["seller_id"] == p["seller_id"] and row["commission_pct"] == 5.0 and not row["demo"]
-
-
 def test_seller_cabinet(client):
     h = login(client, "+996 555 100 101")  # Ай-Стор Бишкек
     me = client.get("/api/seller/me", headers=h).json()
@@ -435,11 +346,6 @@ def test_seller_cabinet(client):
     assert client.delete(f"/api/seller/products/{p['id']}", headers=h).json() == {"ok": True}
     assert p["id"] not in catalog() and p["id"] not in {x["id"] for x in client.get("/api/seller/products", headers=h).json()}
     assert client.post("/api/calc", json={"product_id": p["id"], "storage": "128 ГБ", "months": 6}).status_code == 404
-    # новый продавец от владельца получает вход по SMS; занятый номер — ошибка
-    oh = owner_login(client)
-    s = client.post("/api/owner/sellers", json={"name": "Смарт Плюс", "phone": "+996 555 200 300", "contact": "Айбек"}, headers=oh).json()
-    assert client.get("/api/seller/me", headers=login(client, "+996 555 200 300")).json()["status"] == "pending"
-    assert client.post("/api/owner/sellers", json={"name": "Дубль", "phone": "+996 777 123 456"}, headers=oh).status_code == 409
 
 
 def test_handover_by_seller_qr(client):
@@ -470,9 +376,6 @@ def test_handover_by_seller_qr(client):
     assert inst["months_paid"] == 0 and client.get(f"/api/seller/handovers/{qr['id']}", headers=sh).json()["status"] == "confirmed"
     assert client.post("/api/handover/scan", json={"payload": qr["payload"]}, headers=h).status_code == 400  # повторно нельзя
     assert any(o["id"] == a["id"] and o["imei"] == IMEI for o in client.get("/api/seller/orders", headers=sh).json()["handed"])
-    # пакет доказательств для владельца
-    ev = client.get(f"/api/owner/acts/{a['id']}", headers=owner_login(client)).json()
-    assert len(ev["act_hash"]) == 64 and ev["evidence"]["geo"]["lat"] == 42.87 and ev["evidence"]["imei"] == IMEI and ev["photo"]
     # отказ от покупки до выдачи и автоотмена через 72 часа
     a2 = apply(client, h, months=6)
     code = client.post(f"/api/applications/{a2['id']}/sign-code", headers=h).json()["dev_code"]
