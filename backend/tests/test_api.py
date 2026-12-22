@@ -393,3 +393,156 @@ def test_handover_by_seller_qr(client):
     st = {x["id"]: x["status"] for x in client.get("/api/applications", headers=h).json()}
     assert st[a3["id"]] == "canceled"
     assert client.post(f"/api/seller/orders/{a3['id']}/handover", json={"imei": IMEI}, headers=sh).status_code == 400
+
+
+JPG = "data:image/jpeg;base64," + __import__("base64").b64encode(b"\xff\xd8\xff" + b"0" * 500).decode()
+SHOP = dict(kind="ОсОО", legal_name="ОсОО «Тест Маркет»", inn="01234567890123", head="Асанов Нурлан", name="Тест Маркет", city="Бишкек", address="ул. Киевская 5",
+            hours="10:00–19:00", bank="MBank", account="1234567890123456", docs={"reg": JPG, "id": JPG, "store": JPG}, agree=True)
+
+
+def shop_ticket(c, phone):
+    code = c.post("/api/seller/register/start", json={"phone": phone}).json()["dev_code"]
+    return c.post("/api/seller/register/check", json={"phone": phone, "code": code}).json()["ticket"]
+
+
+def awaiting(c, h, **kw):
+    a = apply(c, h, **kw)
+    code = c.post(f"/api/applications/{a['id']}/sign-code", headers=h).json()["dev_code"]
+    return c.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=h).json()
+
+
+def test_shop_registration(client, monkeypatch):
+    phone = "+996 555 300 100"
+    t = shop_ticket(client, phone)
+    post = lambda **kw: client.post("/api/seller/register", json={**SHOP, "phone": phone, "ticket": t, **kw})
+    assert post(inn="11234567890123").status_code == 422  # у организации ИНН начинается с 0
+    assert post(kind="ИП").status_code == 422
+    assert post(account="123").status_code == 422
+    assert post(agree=False).status_code == 422
+    assert post(docs={"reg": JPG, "id": JPG, "store": "data:text/html;base64,AAAA"}).status_code == 422
+    assert post(ticket="00000000").status_code == 400
+    r = post()
+    assert r.status_code == 200, r.text
+    h = {"Authorization": "Bearer " + r.json()["token"]}
+    assert client.get("/api/seller/me", headers=h).json()["status"] == "pending"
+    p = client.post("/api/seller/products", json=dict(brand="Тест", name="Модель", price=5000, color_name="Чёрный", storages=["Стандарт"]), headers=h).json()
+    assert p["id"] not in {x["id"] for x in client.get("/api/products").json()}  # до проверки товаров на витрине нет
+    from app import seller as mod
+    from datetime import timedelta
+    monkeypatch.setattr(mod, "REVIEW_TIME", timedelta(0))
+    assert client.get("/api/seller/me", headers=h).json()["status"] == "active"
+    assert p["id"] in {x["id"] for x in client.get("/api/products").json()}
+    assert client.post("/api/seller/register/start", json={"phone": phone}).status_code == 409
+    other = "+996 555 300 101"
+    assert client.post("/api/seller/register", json={**SHOP, "phone": other, "ticket": shop_ticket(client, other)}).status_code == 409  # тот же ИНН
+    # магазин из истории «на проверке» сам не активируется
+    assert client.get("/api/seller/me", headers=login(client, "+996 555 100 109")).json()["status"] == "pending"
+    # смена счёта — только с кодом
+    assert client.put("/api/seller/shop/requisites", json=dict(bank="MBank", account="1111222233334444", code="0"), headers=h).status_code == 400
+    code = client.post("/api/seller/shop/requisites-code", headers=h).json()["dev_code"]
+    assert client.put("/api/seller/shop/requisites", json=dict(bank="Бакай Банк", account="1111 2222 3333 4444", code=code), headers=h).json()["account_mask"] == "•••• 4444"
+
+
+def test_staff_roles(client):
+    h = login(client, "+996 555 100 101")
+    team = client.get("/api/seller/staff", headers=h).json()
+    assert [x["role"] for x in team] == ["owner", "manager", "cashier"]
+    cash, mgr = login(client, "+996 555 100 131"), login(client, "+996 555 100 121")
+    assert client.get("/api/seller/orders", headers=cash).status_code == 200
+    for path in ("products", "sales", "payouts", "staff"):
+        assert client.get("/api/seller/" + path, headers=cash).status_code == 403
+    assert client.get("/api/seller/products", headers=mgr).status_code == 200 and client.get("/api/seller/payouts", headers=mgr).status_code == 403
+    assert "bank" not in client.get("/api/seller/me", headers=cash).json()
+    # покупатель Bereke становится кассиром и не теряет свой аккаунт
+    buyer = verified(client, "+996 700 600 700")
+    add = lambda **kw: client.post("/api/seller/staff", json={"name": "Бек", "phone": "+996 700 600 700", "role": "cashier", **kw}, headers=h)
+    assert add(role="owner").status_code == 422
+    u = next(x for x in add().json() if x["name"] == "Бек")
+    assert add().status_code == 409 and client.get("/api/seller/orders", headers=buyer).status_code == 200
+    a = awaiting(client, buyer)
+    assert client.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": IMEI}, headers=buyer).status_code == 403  # сам себе не выдаёт
+    handover(client, buyer, a, seller_phone="+996 555 100 131")
+    row = next(x for x in client.get("/api/seller/orders/all", headers=h).json() if x["id"] == a["id"])
+    assert row["handed_by"] == "Айгерим Токоева"
+    assert next(x for x in client.get("/api/seller/staff", headers=h).json() if x["role"] == "cashier" and x["name"] == "Айгерим Токоева")["handed"] == 1
+    assert client.delete(f"/api/seller/staff/{u['id']}", headers=h).status_code == 200
+    assert client.get("/api/seller/orders", headers=buyer).status_code == 403 and client.get("/api/me", headers=buyer).json()["kyc_verified"]
+    assert client.delete(f"/api/seller/staff/{team[0]['id']}", headers=h).status_code == 400
+
+
+def test_stock_photos_import(client):
+    h = login(client, "+996 555 100 101")
+    body = dict(category="phones", brand="Nokia", name="X1 <b>'", price=1, color_name="Чёрный", storages=["64 ГБ", "128 ГБ"], option_prices=[20000, 24000],
+                stocks=[1, None], photos=[JPG], description="Новый, гарантия год", popular=99)
+    p = client.post("/api/seller/products", json=body, headers=h).json()
+    assert p["name"] == "X1 b’" and p["price"] == 20000 and p["popular"] == 5
+    assert client.get("/" + p["photos"][0]).status_code == 200 and client.get("/media/..%2f..%2fbereke.db").status_code == 404
+    assert client.post("/api/seller/products", json={**body, "photos": ["https://evil.example/x.jpg"]}, headers=h).status_code == 422
+    assert client.post("/api/seller/products", json={**body, "stocks": [1]}, headers=h).status_code == 422
+    # последняя штука: отложена первому, второму подписать нельзя; отмена возвращает на склад
+    b1, b2 = verified(client, "+996 700 810 001"), verified(client, "+996 700 810 002")
+    a1, a2 = apply(client, b1, name=p["name"]), apply(client, b2, name=p["name"])
+    left = lambda: next(x for x in client.get("/api/seller/products", headers=h).json() if x["id"] == p["id"])["stocks"]
+    def sign_only(b, a):
+        code = client.post(f"/api/applications/{a['id']}/sign-code", headers=b).json()["dev_code"]
+        return client.post(f"/api/applications/{a['id']}/sign", json={"code": code}, headers=b)
+    assert sign_only(b1, a1).status_code == 200 and left() == [0, None]
+    assert sign_only(b2, a2).status_code == 400
+    client.post(f"/api/applications/{a1['id']}/cancel", headers=b1)
+    assert left() == [1, None] and sign_only(b2, a2).status_code == 200
+    # правка карточки сохраняет прежнее фото; импорт обновляет цену и остаток, фото не трогает
+    e = client.put(f"/api/seller/products/{p['id']}", json={"full": {**body, "name": p["name"], "photos": p["photos"], "stocks": [7, 2]}}, headers=h).json()
+    assert e["photos"] == p["photos"] and e["stocks"] == [7, 2]
+    items = [{**body, "name": p["name"], "photos": [], "option_prices": [21000, 25000], "stocks": [3, 3], "description": ""}, {**body, "name": "X2", "photos": []}]
+    assert client.post("/api/seller/products/import", json={"items": items}, headers=h).json() == {"added": 1, "updated": 1}
+    e = next(x for x in client.get("/api/seller/products", headers=h).json() if x["id"] == p["id"])
+    assert e["price"] == 21000 and e["photos"] and e["description"] == "Новый, гарантия год"
+
+
+def test_returns_and_payouts(client):
+    h = login(client, "+996 555 100 101")
+    pay = client.get("/api/seller/payouts", headers=h).json()
+    assert pay["payouts"] and all(sum(i["amount"] for i in x["items"]) == x["amount"] for x in pay["payouts"])
+    b = verified(client, "+996 700 820 001")
+    a = awaiting(client, b, down=20)
+    inst = handover(client, b, a)
+    exp = client.get("/api/seller/payouts", headers=h).json()
+    row = next(x for x in exp["pending"] if x["number"] == a["number"])
+    assert 0 < row["amount"] < a["price"] - a["down_amount"]
+    url = f"/api/seller/orders/{a['id']}/return"
+    cash = login(client, "+996 555 100 131")
+    assert client.post(url, json={"kind": "return", "reason": "defect"}, headers=cash).status_code == 403
+    # обмен: нужен другой номер, график не меняется
+    assert client.post(url, json={"kind": "exchange", "reason": "defect", "new_serial": IMEI}, headers=h).status_code == 422
+    r = client.post(url, json={"kind": "exchange", "reason": "defect", "new_serial": "356938035643809"}, headers=h).json()["return"]
+    assert client.post(url, json={"kind": "return", "reason": "defect"}, headers=h).status_code == 400  # один уже ждёт ответа
+    code = client.post(f"/api/returns/{r['id']}/code", headers=b).json()["dev_code"]
+    assert client.post(f"/api/returns/{r['id']}/confirm", json={"code": code}, headers=h).status_code == 404  # магазин не подтвердит за покупателя
+    assert client.post(f"/api/returns/{r['id']}/confirm", json={"code": code}, headers=b).json()["status"] == "signed"
+    assert next(x for x in client.get("/api/seller/orders/all", headers=h).json() if x["id"] == a["id"])["imei"] == "356938035643809"
+    # возврат: рассрочка закрыта, платить нельзя, сумма не ждёт выплаты
+    client.post(f"/api/installments/{inst['id']}/pay", headers=b)
+    r = client.post(url, json={"kind": "return", "reason": "unsuitable"}, headers=h).json()["return"]
+    assert r["down"] == a["down_amount"] and r["paid"] > 0
+    code = client.post(f"/api/returns/{r['id']}/code", headers=b).json()["dev_code"]
+    assert client.post(f"/api/returns/{r['id']}/confirm", json={"code": code}, headers=b).json()["status"] == "returned"
+    i = client.get("/api/installments", headers=b).json()[0]
+    assert i["status"] == "Возврат" and i["remaining"] == 0
+    assert client.post(f"/api/installments/{inst['id']}/pay", headers=b).status_code == 400
+    assert a["number"] not in {x["number"] for x in client.get("/api/seller/payouts", headers=h).json()["pending"]}
+    # возврат уже оплаченного магазину товара удерживается из следующей выплаты
+    a = awaiting(client, b, months=6)
+    handover(client, b, a)
+    from app.db import SessionLocal
+    from app.models import Application
+    from datetime import timedelta
+    with SessionLocal() as db:
+        x = db.get(Application, a["id"])
+        x.handed_at -= timedelta(days=8)
+        db.commit()
+    p = client.get("/api/seller/payouts", headers=h).json()
+    assert a["number"] in {i["number"] for i in p["payouts"][0]["items"]} and sum(i["amount"] for i in p["payouts"][0]["items"]) == p["payouts"][0]["amount"]
+    r = client.post(f"/api/seller/orders/{a['id']}/return", json={"kind": "return", "reason": "defect"}, headers=h).json()["return"]
+    code = client.post(f"/api/returns/{r['id']}/code", headers=b).json()["dev_code"]
+    client.post(f"/api/returns/{r['id']}/confirm", json={"code": code}, headers=b)
+    assert next(x for x in client.get("/api/seller/payouts", headers=h).json()["pending"] if x["number"] == a["number"])["amount"] < 0

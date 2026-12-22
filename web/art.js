@@ -177,6 +177,8 @@ const Art = (() => {
     || 'tablet';
   /* mode: 'back' | 'duo'; maxW — максимальная ширина рисунка */
   function render(p, height = 110, mode = 'back', maxW) {
+    const ph = (p.photos || [])[0]; // фото магазина важнее рисунка
+    if (ph) { const w = Math.round(Math.min(height, maxW || height)); return `<img class="ph-img" src="${String(ph).replace(/"/g, '')}" width="${w}" height="${mode === 'duo' ? Math.round(height) : w}" alt="${p.name}" loading="lazy">`; }
     const id = 'a' + (++uid), shape = p.category && p.category !== 'phones' ? shapeOf(p) : null;
     if (shape) {
       JC = p.color_hex || '#D9AE55';

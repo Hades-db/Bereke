@@ -71,11 +71,12 @@ async function loadUser() {
 }
 
 /* ---------- router ---------- */
-function goTab(t) { if (S.scan) stopCamera(); go(() => { S.scan = null; S.ordersScr = false; S.fromOrders = false; S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; S.nset = false; S.pay = null; S.cardsScr = false; S.kycScr = false; S.pdScr = false; S.ctScr = false; S.ctEdit = null; }); }
+function goTab(t) { if (S.scan) stopCamera(); go(() => { S.scan = null; S.ret = null; S.ordersScr = false; S.fromOrders = false; S.tab = t; S.active = null; S.flow = false; S.instId = null; S.chat = false; S.sec = false; S.nset = false; S.pay = null; S.cardsScr = false; S.kycScr = false; S.pdScr = false; S.ctScr = false; S.ctEdit = null; }); }
 function back() {
   if (S.pay) return payBack();
   go(() => {
-    if (S.chat) S.chat = false;
+    if (S.ret) S.ret = null;
+    else if (S.chat) S.chat = false;
     else if (S.flow && S.fromOrders) { S.flow = false; S.fromOrders = false; S.ordersScr = true; }
     else if (S.pdScr) S.pdScr = false;
     else if (S.ctScr) { S.ctScr = false; S.ctEdit = null; }
@@ -104,6 +105,7 @@ function render() {
   else if (authScreen) { S.screen = authScreen; el.innerHTML = authRender(); }
   else if (S.scan && S.me && !authScreen) el.innerHTML = scannerView();
   else if (S.act && S.me && !authScreen) el.innerHTML = actView();
+  else if (S.ret && S.me && !authScreen) el.innerHTML = buyerRetView();
   else if (S.ordersScr && S.me && !authScreen) el.innerHTML = ordersView();
   else if (S.pdScr) el.innerHTML = personalView();
   else if (kycGate || S.kycScr) el.innerHTML = kycView();
@@ -130,7 +132,7 @@ const chatBtn = () => `<button class="nbtn" onclick="openChat()">${I('chat', 21)
 
 /* ---------- OTP inputs ---------- */
 const otpBoxes = (id, val = '') => `<div class="otp-row" id="${id}">${[0, 1, 2, 3].map((i) => `<input class="otp-box ${val[i] ? 'filled' : ''}" inputmode="numeric" autocomplete="one-time-code" maxlength="1" value="${esc(val[i] || '')}" oninput="otpInput(this)" onkeydown="otpKey(event,this)" onpaste="otpPaste(event,this)">`).join('')}</div>`;
-const OTP_DONE = { otp3ds: () => confirm3ds(), otpLogin: () => verifyOtp(), otpSign: () => sign(), otpReg: () => flowCheck(), otpReset: () => flowCheck() };
+const OTP_DONE = { otp3ds: () => confirm3ds(), otpLogin: () => verifyOtp(), otpSign: () => sign(), otpReg: () => flowCheck(), otpReset: () => flowCheck(), otpRet: () => confirmRet() };
 const otpVal = (id) => [...document.querySelectorAll(`#${id} input`)].map((x) => x.value).join('');
 function otpInput(el) {
   el.value = el.value.replace(/\D/g, '').slice(-1); el.classList.toggle('filled', !!el.value);
@@ -175,6 +177,7 @@ function homeView() {
   return `<div class="homebar">${Brand.logo(28)}<div class="hbtns" style="display:flex">${themeBtn()}${chatBtn()}${bellBtn()}</div></div>
   <div class="hello"><div class="h">Саламатсызбы${first ? ', ' + esc(first) : ''}!</div><div class="subtitle">Техника и золото в рассрочку — банки и МКК соревнуются за вашу заявку</div></div>
   <div class="sec">
+    ${retStrip()}
     ${S.me.kyc_verified ? '' : `<button class="card kyc-banner" onclick="go(()=>{S.kycScr=true})"><div class="ic">${I('id', 22, 1.8)}</div><div class="grow"><b>Пройдите идентификацию</b><div class="s">ID-карта и селфи — 2 минуты. Без неё заявку не отправить</div></div><span>${I('right', 18, 2)}</span></button>`}
     <div class="limit-hero"><div class="orn">${Brand.mark(120, '#fff')}</div><div class="k">Ваш лимит рассрочки</div><div class="v num">${fmt(available())}</div>
       <div class="s">Одна заявка — ответы 6 банков, МФК и МКК</div><button class="btn" onclick="goTab('catalog')">Выбрать технику</button></div>
@@ -215,7 +218,7 @@ function catalogView() {
     <div class="toolbar"><span class="muted">${list.length} ${plural(list.length, 'товар', 'товара', 'товаров')}</span>
       <select class="select-ghost" onchange="S.sort=this.value;render()">${[['popular', 'Популярные'], ['price_asc', 'Сначала дешевле'], ['price_desc', 'Сначала дороже']].map(([v, l]) => `<option value="${v}" ${S.sort === v ? 'selected' : ''}>${l} ▾</option>`).join('')}</select></div>
     <div class="grid">${list.map((p) => `<button class="pcard" onclick="openProduct(${p.id})">
-      <div class="img"><span class="zero">0%</span>${Art.render(p, 112, 'back', 140)}</div>
+      <div class="img ${(p.photos || []).length ? 'photo' : ''}"><span class="zero ${soldOut(p) ? 'out' : ''}">${soldOut(p) ? 'Нет в наличии' : '0%'}</span>${Art.render(p, 112, 'back', 140)}</div>
       <div class="dots">${colorsOf(p).map((c) => `<span style="background:${esc(c.hex)}"></span>`).join('')}</div>
       ${['jewelry', 'gold'].includes(p.category) ? `<div class="full" style="margin:0 0 2px">${esc(p.brand)}</div>` : ''}<div class="nm">${esc(title(p))}</div><div class="mo num">от ${fmt(p.price / 12)}/мес</div><div class="full num">${fmt(p.price)}</div>${p.seller ? `<div class="by">${esc(p.seller.name)}</div>` : ''}</button>`).join('')}</div>
     ${list.length ? '' : `<div class="empty" style="padding-top:30px"><p>Ничего не найдено</p></div>`}
@@ -223,9 +226,14 @@ function catalogView() {
 }
 
 /* ---------- product ---------- */
+/* остаток варианта: null — магазин не ведёт учёт, 5 означает «5 и больше» */
+const stockOf = (p, v) => { const n = (p.stocks || [])[p.storages.indexOf(v)]; return n === undefined ? null : n; };
+const soldOut = (p) => p.storages.every((v) => stockOf(p, v) === 0);
 async function openProduct(id) {
   S.active = S.products.find((p) => p.id === id);
-  S.color = colorsOf(S.active)[0].name; S.storage = S.active.storages[S.active.category === 'phones' ? Math.min(1, S.active.storages.length - 1) : 0]; S.months = 12; S.down = 20; S.calc = null;
+  S.color = colorsOf(S.active)[0].name; S.shot = 0;
+  const def = S.active.category === 'phones' ? Math.min(1, S.active.storages.length - 1) : 0;
+  S.storage = S.active.storages[stockOf(S.active, S.active.storages[def]) === 0 ? Math.max(0, S.active.storages.findIndex((s) => stockOf(S.active, s) !== 0)) : def]; S.months = 12; S.down = 20; S.calc = null;
   S.flow = false; $('screen').scrollTop = 0;
   await recalc();
 }
@@ -236,14 +244,15 @@ async function recalc() {
 }
 function toggleFav(id) { S.favs.has(id) ? S.favs.delete(id) : S.favs.add(id); localStorage.setItem('bereke_favs', JSON.stringify([...S.favs])); toast(S.favs.has(id) ? 'Добавлено в избранное' : 'Убрано из избранного'); render(); }
 function productView() {
-  const p = S.active, c = S.calc, fav = S.favs.has(p.id);
+  const p = S.active, c = S.calc, fav = S.favs.has(p.id), left = stockOf(p, S.storage);
   return `${navbar(title(p), { right: `<button class="nbtn" onclick="S.active=null;goTab('catalog');setTimeout(()=>$('search')&&$('search').focus(),50)">${I('search', 20)}</button><button class="nbtn ${fav ? 'on' : ''}" onclick="toggleFav(${p.id})">${fav ? I('heart', 20, 2).replace('fill="none"', 'fill="currentColor"') : I('heart', 20)}</button>` })}
-  <div class="hero">${Art.render({ ...tinted(p, S.color), _v: S.storage }, p.category === 'phones' ? 196 : 180, 'duo', 300)}${c ? `<span class="price-tag num">${fmt(c.price)}</span>` : ''}</div>
+  <div class="hero ${(p.photos || []).length ? 'photo' : ''}">${(p.photos || []).length ? `<div class="shots" onscroll="shotMoved(this)">${p.photos.map((s, i) => `<img src="${esc(s)}" alt="${esc(title(p))}, фото ${i + 1}">`).join('')}</div>${p.photos.length > 1 ? `<div class="shot-dots">${p.photos.map((_, i) => `<i class="${i === (S.shot || 0) ? 'on' : ''}"></i>`).join('')}</div>` : ''}` : Art.render({ ...tinted(p, S.color), _v: S.storage }, p.category === 'phones' ? 196 : 180, 'duo', 300)}${c ? `<span class="price-tag num">${fmt(c.price)}</span>` : ''}</div>
   <div class="pad">
     <div class="lbl">${colorLabel(p)}</div>
     <div class="chips">${colorsOf(p).map((x) => `<button class="chip soft ${S.color === x.name ? 'on' : ''}" onclick="S.color='${esc(x.name)}';render()"><span class="sw" style="background:${esc(x.hex)}"></span>${esc(x.name)}</button>`).join('')}</div>
     <div class="lbl">${esc(p.option_label || 'Память')}</div>
-    <div class="chips row4" style="grid-template-columns:repeat(${Math.min(4, Math.max(p.storages.length, 2))},1fr)">${p.storages.map((s) => `<button class="chip ${S.storage === s ? 'on' : ''}" onclick="S.storage='${esc(s)}';recalc()">${esc(s)}</button>`).join('')}</div>
+    <div class="chips row4" style="grid-template-columns:repeat(${Math.min(4, Math.max(p.storages.length, 2))},1fr)">${p.storages.map((s) => `<button class="chip ${S.storage === s ? 'on' : ''}" ${stockOf(p, s) === 0 ? 'disabled title="Нет в наличии"' : ''} onclick="S.storage='${esc(s)}';recalc()">${esc(s)}</button>`).join('')}</div>
+    ${left === 0 ? '<div class="stock-n out">Нет в наличии</div>' : left != null && left < 4 ? `<div class="stock-n">Осталось ${left} шт.</div>` : ''}
     <div class="lbl">Срок рассрочки</div>
     <div class="chips row4">${[3, 6, 12, 24].map((m) => `<button class="chip ${S.months === m ? 'on' : ''}" onclick="S.months=${m};recalc()">${m} мес</button>`).join('')}</div>
     <div class="lbl">Первый взнос <span class="num">${S.down}%${c ? ` (${fmt(c.down_amount)})` : ''}</span></div>
@@ -251,10 +260,11 @@ function productView() {
     ${c ? `<div class="slider-meta num">${fmt(c.price - c.down_amount)} в рассрочку</div>
     <div class="pay-box"><div class="m">Платёж примерно: <b class="num">от ${fmt((c.price - c.down_amount) / c.months)}/мес</b></div>
       <div class="d">Срок: ${monthsTxt(c.months)} • Первый взнос: ${fmt(c.down_amount)} • Точный платёж и переплата — в ответах банков и МКК</div></div>` : ''}
+    ${p.description ? `<div class="lbl">О товаре</div><p class="p-desc">${esc(p.description)}</p>` : ''}
     ${sellerBlock(p.seller)}
     ${p.category === 'gold' && c && grams(S.storage) ? `<div class="note-gold">${I('goldbar', 18, 1.8)}<div><b class="num">${fmt(c.price / grams(S.storage))} за грамм</b><span>Цена слитка зафиксирована в договоре на день оформления. Слиток с сертификатом НБКР выдаётся сразу после подписания.</span></div></div>` : ''}
     ${p.category === 'jewelry' ? `<div class="note-gold">${I('gem', 18, 1.8)}<div><b>Сертификат и пробирное клеймо</b><span>Изделие с биркой и паспортом. Размер можно уточнить при получении — бесплатная подгонка в салоне.</span></div></div>` : ''}
-    <button class="btn btn-primary" onclick="startApplication()">Оформить рассрочку<span class="tail">${I('right', 18, 2.2)}</span></button>
+    <button class="btn btn-primary" ${left === 0 ? 'disabled' : ''} onclick="startApplication()">${left === 0 ? 'Нет в наличии' : 'Оформить рассрочку'}<span class="tail">${I('right', 18, 2.2)}</span></button>
     <div class="secure">${I('shield', 14, 2)}Одна заявка — ответы нескольких банков · досрочно без штрафов</div>
   </div>`;
 }
@@ -274,7 +284,7 @@ const lenderLogo = (o, s = 40) => `<span class="lg" style="width:${s}px;height:$
 function sellerBlock(sl, compact) {
   if (!sl) return '';
   return compact ? `<div class="seller-line">${I('store', 14, 1.8)}<span>${esc(sl.name)}</span></div>`
-    : `<div class="seller-card"><div class="sc-ic">${I('store', 20, 1.8)}</div><div class="grow"><div class="k">Продавец</div><b>${esc(sl.name)}</b><div class="s">${esc(sl.legal_name)}${sl.inn ? ' · ИНН ' + esc(sl.inn) : ''}</div><div class="s">${I('home', 12, 1.8)} ${esc(sl.address)}</div></div></div>`;
+    : `<div class="seller-card"><div class="sc-ic">${I('store', 20, 1.8)}</div><div class="grow"><div class="k">Продавец</div><b>${esc(sl.name)}</b><div class="s">${esc(sl.legal_name)}${sl.inn ? ' · ИНН ' + esc(sl.inn) : ''}</div><div class="s">${I('home', 12, 1.8)} ${esc(sl.address)}</div>${sl.hours ? `<div class="s">${I('clock', 12, 1.8)} ${esc(sl.hours)}</div>` : ''}</div></div>`;
 }
 function flowView() {
   const a = S.application, d = S.draft;
@@ -454,12 +464,12 @@ function sign() {
 
 /* ---------- payments ---------- */
 function contractCard(i, clickable) {
-  const p = { ...tinted(i.product, i.color), _v: variantOf(i.device, i.product) }, left = i.months_total - i.months_paid, closed = i.status === 'Погашена';
+  const p = { ...tinted(i.product, i.color), _v: variantOf(i.device, i.product) }, left = i.months_total - i.months_paid, back = i.status === 'Возврат', closed = back || i.status === 'Погашена';
   return `<div class="card ${clickable ? 'contract-card' : ''}" ${clickable ? `onclick="openSchedule(${i.id})"` : ''}>
     <div class="cc-top"><div class="th">${Art.render(p, 42, 'back', 38)}</div><div style="flex:1;min-width:0"><div class="n">${esc(title(i.product))} ${esc(i.device.replace(i.product.name, '').trim())}</div>
       <div class="s">Остаток: <b class="num">${fmt(i.remaining)}</b> из ${fmt(i.financed)}</div></div>
-      ${clickable ? `<span class="badge ${closed ? 'badge-gray' : 'badge-green'}">${closed ? 'Погашена' : 'Активна'}</span>` : ''}</div>
-    <div class="cc-prog"><span>${i.months_paid} из ${i.months_total} оплачено</span><span>${closed ? 'Погашена полностью' : `Осталось ${monthsTxt(left)}`}</span></div>
+      ${clickable ? `<span class="badge ${closed ? 'badge-gray' : 'badge-green'}">${back ? 'Возврат' : closed ? 'Погашена' : 'Активна'}</span>` : ''}</div>
+    <div class="cc-prog"><span>${i.months_paid} из ${i.months_total} оплачено</span><span>${back ? 'Товар возвращён' : closed ? 'Погашена полностью' : `Осталось ${monthsTxt(left)}`}</span></div>
     <div class="progress"><i style="width:${Math.round(i.months_paid / i.months_total * 100)}%"></i></div></div>`;
 }
 function paymentsView() {
@@ -477,18 +487,18 @@ function paymentsView() {
 function openSchedule(id) { go(() => { S.instId = id; S.tab = 'payments'; S.flow = false; S.active = null; }); }
 function scheduleView() {
   const i = S.installments.find((x) => x.id === S.instId); if (!i) { S.instId = null; return paymentsView(); }
-  const today = todayISO(), closed = i.status === 'Погашена';
+  const today = todayISO(), back = i.status === 'Возврат', closed = back || i.status === 'Погашена';
   const nextNo = (i.schedule.find((s) => !s.paid) || {}).number;
   const visa = S.me.card.includes('Visa');
   return `${navbar('График платежей', { sub: `Договор № ${i.number}` })}<div class="sec">
     ${contractCard(i, false)}
     <div class="sched">${i.schedule.map((s) => {
-      const isNext = s.number === nextNo, late = !s.paid && s.due_date < today;
-      const chip = s.paid ? `<span class="badge badge-green">${I('check', 11, 3)}Оплачено</span>` : late ? `<span class="badge badge-red">Просрочен</span>` : isNext ? `<span class="badge badge-solid">Ближайший</span>` : `<span class="badge badge-gray">Ожидается</span>`;
+      const isNext = !back && s.number === nextNo, late = !s.paid && s.due_date < today;
+      const chip = s.paid ? `<span class="badge badge-green">${I('check', 11, 3)}Оплачено</span>` : back ? '<span class="badge badge-gray">Отменён</span>' : late ? `<span class="badge badge-red">Просрочен</span>` : isNext ? `<span class="badge badge-solid">Ближайший</span>` : `<span class="badge badge-gray">Ожидается</span>`;
       const rtx = s.paid && (S.txs || []).find((t) => t.status === 'success' && t.installment_id === i.id && t.payments.includes(s.number));
       return `<div class="srow ${isNext ? 'next' : ''} ${rtx ? 'tap' : ''}" ${rtx ? `onclick="openReceipt(${rtx.id})" title="Открыть чек"` : ''}><div class="d">${dLong(s.due_date, true)}${isNext && i.auto_pay ? '<small>Автосписание</small>' : ''}</div><div class="a num">${fmt(s.amount)}</div><div class="c">${chip}</div></div>`;
     }).join('')}</div>
-    ${closed ? `<div class="status-hero" style="padding-top:6px"><span class="badge badge-green">${I('check', 11, 3)}Рассрочка погашена полностью</span></div>` : `
+    ${closed ? `<div class="status-hero" style="padding-top:6px"><span class="badge badge-green">${I('check', 11, 3)}${back ? 'Товар возвращён, платить больше не нужно' : 'Рассрочка погашена полностью'}</span></div>` : `
     <button class="remind-row" onclick="go(()=>{S.nset=true;S.instId=null;S.tab='profile'})">${I('bell', 18, 1.9)}<span class="grow">${((S.ns || {}).days || []).length ? 'Напомним ' + S.ns.days.map((d) => (d ? `за ${d} ${dayWord(d)}` : 'в день платежа')).join(', ') + ' в ' + S.ns.time : 'Напоминания выключены'}</span><b>Изменить</b></button>
     <button class="remind-row" onclick="downloadIcs()">${I('calendar', 18, 1.9)}<span class="grow">Добавить даты платежей в календарь</span><b>.ics</b></button>
     <div class="list"><div class="li"><span class="bank ${visa ? 'visa' : ''}"></span><div class="grow"><div class="t" style="font-weight:600">Автосписание</div><div class="s">${esc(S.me.card)} · <button class="link-btn" style="font-size:12px" onclick="openCards()">Сменить</button></div></div>
@@ -588,3 +598,4 @@ document.addEventListener('bereke-demo', () => {
 });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 boot();
+function shotMoved(el) { const i = Math.round(el.scrollLeft / el.clientWidth); if (i === S.shot) return; S.shot = i; document.querySelectorAll('.shot-dots i').forEach((x, k) => x.classList.toggle('on', k === i)); }

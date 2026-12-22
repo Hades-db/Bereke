@@ -23,10 +23,12 @@ from . import notify as N
 from . import history
 from . import tunduk as T
 from . import lenders as LND
+from . import stock
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
 DEV_MODE = os.getenv("BEREKE_DEV", "1") == "1"  # dev: OTP codes are returned in API response
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "./uploads"))
+MEDIA_DIR = UPLOAD_DIR / "products"  # публичные фото товаров
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 DEMO_PHONE, DEMO_PASSWORD = "+996777123456", "Bereke2026"  # демо-клиент для презентации
 DEMO_PROFILE = {  # демо-клиент зарегистрирован, но идентификацию по паспорту ещё не проходил
@@ -59,12 +61,15 @@ def product_colors(p: Product) -> list[dict]:
     return p.colors or [{"name": p.color_name, "hex": p.color_hex}]
 
 
-def product_out(p: Product) -> dict:
+def product_out(p: Product, full: bool = False) -> dict:
+    """full — для кабинета магазина: точные остатки. Покупателю видно только «есть / осталось мало»."""
     return {
         "id": p.id, "category": p.category, "brand": p.brand, "name": p.name, "price": p.price,
         "option_label": p.option_label, "option_step": p.option_step, "option_prices": p.option_prices or [],
         "color_name": p.color_name, "color_hex": p.color_hex, "colors": product_colors(p),
         "storages": p.storages, "popular": p.popular, "active": p.active, "seller_id": p.seller_id,
+        "description": p.description or "", "photos": p.photos or [],
+        "stocks": [n if n is None or full else min(n, 5) for n in p.stocks or []],
         "seller": seller_card(p.seller),
     }
 
@@ -73,7 +78,7 @@ def seller_card(s) -> dict | None:
     """Кто продаёт товар — показывается покупателю в каталоге и в договоре."""
     if not s:
         return None
-    return {"id": s.id, "name": s.name, "legal_name": s.legal_name, "address": s.address, "inn": s.inn}
+    return {"id": s.id, "name": s.name, "legal_name": s.legal_name, "address": s.address, "inn": s.inn, "hours": s.hours or ""}
 
 
 def create_otp(db: DB, phone: str, purpose: str) -> str:
@@ -116,6 +121,8 @@ def paid_count(inst: Installment) -> int:
 def installment_out(inst: Installment) -> dict:
     a = inst.application
     unpaid = [p for p in inst.payments if not p.paid_at]
+    if inst.status == "returned":  # товар возвращён: платить больше нечего
+        unpaid = []
     nxt = unpaid[0] if unpaid else None
     return {
         "id": inst.id, "number": a.number, "device": a.device, "color": a.color,
@@ -127,7 +134,7 @@ def installment_out(inst: Installment) -> dict:
         "next_amount": nxt.amount if nxt else 0,
         "remaining": sum(p.amount for p in unpaid),
         "auto_pay": inst.auto_pay,
-        "status": "Погашена" if inst.status == "closed" else "Активна",
+        "status": {"closed": "Погашена", "returned": "Возврат"}.get(inst.status, "Активна"),
         "schedule": [
             {"number": p.number, "due_date": p.due_date.isoformat(), "amount": p.amount, "paid": bool(p.paid_at)}
             for p in inst.payments
@@ -135,7 +142,14 @@ def installment_out(inst: Installment) -> dict:
     }
 
 
-STATUS_RU = {"new": "Новая", "offers": "Ждёт выбора банка", "awaiting": "Ждёт получения товара", "canceled": "Отменена", "review": "На проверке", "approved": "Одобрено", "rejected": "Отказ", "signed": "Подписано"}
+STATUS_RU = {"new": "Новая", "offers": "Ждёт выбора банка", "awaiting": "Ждёт получения товара", "canceled": "Отменена", "review": "На проверке", "approved": "Одобрено", "rejected": "Отказ", "signed": "Подписано", "returned": "Возврат"}
+
+
+def buyer_return(a: Application) -> dict | None:
+    """Возврат или обмен, который ждёт подтверждения покупателя либо уже оформлен."""
+    r = next((x for x in reversed(a.returns) if x.status in ("pending", "confirmed")), None)
+    return {"id": r.id, "kind": r.kind, "reason": r.reason, "note": r.note, "status": r.status, "down": r.down, "paid": r.paid,
+            "new_serial": r.new_serial, "act_text": r.act_text, "created_at": r.created_at.isoformat() + "Z"} if r else None
 
 
 def application_out(a: Application, admin: bool = False) -> dict:
@@ -149,6 +163,7 @@ def application_out(a: Application, admin: bool = False) -> dict:
         "lender": LND.lender_info(a.lender), "seller": seller_card(a.product.seller if a.product else None),
         "handover_deadline": a.handover_deadline.isoformat() + "Z" if a.handover_deadline else None,
         "handed_at": a.handed_at.isoformat() + "Z" if a.handed_at else None,
+        "return": buyer_return(a),
     }
     if admin:
         out.update({
@@ -259,7 +274,7 @@ class CodeIn(PhoneIn):
 @app.post("/api/auth/check-code/{purpose}")
 def check_code(purpose: str, body: CodeIn, db: DB = Depends(get_db)):
     """Проверяет SMS-код без расходования: экран переходит к вводу пароля только с верным кодом."""
-    if purpose not in ("register", "reset"):
+    if purpose not in ("register", "reset"):  # регистрация магазина — /api/seller/register/check
         raise HTTPException(404, "Неизвестная операция")
     phone = norm_phone(body.phone)
     otp = db.scalars(select(Otp).where(Otp.phone == phone, Otp.purpose == purpose, Otp.used == False)  # noqa: E712
@@ -350,7 +365,7 @@ def register(body: RegisterIn, db: DB = Depends(get_db)):
         db.add(user)
     for k, v in data.items():
         setattr(user, k, v)
-    user.contacts = contacts
+    user.contacts, user.role = contacts, "client"  # сотрудник магазина тоже может стать покупателем
     set_password(user, body.password)
     db.commit()
     return {"registered": True, "phone": fmt_phone(phone)}  # вход — отдельно, по номеру и паролю
@@ -585,6 +600,8 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
     seller = db.get(Seller, p.seller_id) if p.seller_id else None
     if seller and seller.status != "active":
         raise HTTPException(404, "Товар не найден")
+    if stock.left(p, body.storage) == 0:
+        raise HTTPException(400, "Этот вариант закончился — выберите другой")
     try:
         c = services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
     except ValueError as e:
@@ -665,7 +682,10 @@ def sign(app_id: int, body: SignIn, user: User = Depends(current_user), db: DB =
     a = own_application(db, user, app_id)
     if a.status != "approved":
         raise HTTPException(400, "Заявка не одобрена или уже подписана")
+    if stock.left(a.product, a.storage) == 0:
+        raise HTTPException(400, "Товар закончился, пока вы оформляли заявку. Долга нет — выберите другой вариант")
     check_otp(db, user.phone, f"sign:{a.id}", body.code.strip())
+    stock.reserve(a)  # товар отложен для покупателя на 72 часа
     # договор подписан, но активируется только актом приёма-передачи в магазине (handover.py)
     a.status, a.handover_deadline = "awaiting", utcnow() + timedelta(hours=72)
     lender = LND.lender_info(a.lender)
@@ -695,6 +715,8 @@ def close_if_done(inst: Installment):
 
 
 def unpaid_of(inst: Installment) -> list[Payment]:
+    if inst.status == "returned":
+        raise HTTPException(400, "Товар возвращён — платить больше не нужно")
     return [p for p in inst.payments if not p.paid_at]
 
 
@@ -845,7 +867,9 @@ def confirm_tx(tx_id: int, body: ConfirmIn, user: User = Depends(current_user), 
     check_otp(db, user.phone, f"3ds:{tx.id}", body.code.strip())
     inst = tx.installment
     pays = [p for p in inst.payments if p.number in tx.payment_numbers]
-    if any(p.paid_at for p in pays):
+    if inst.status == "returned":
+        tx.status, tx.reason = "canceled", "Товар возвращён"
+    elif any(p.paid_at for p in pays):
         tx.status, tx.reason = "canceled", "Платёж уже внесён"
     elif reason := P.decline_reason(tx.card):
         tx.status, tx.reason = "declined", reason
@@ -1062,6 +1086,15 @@ def startup():
         N.generate_reminders(db)  # ежедневная задача; в продакшене — планировщик (Celery beat / cron) в 10:00
 
 
+@app.get("/media/{name}")
+def media(name: str):
+    """Фото товаров. Отдельная папка: документы покупателей и магазинов отсюда недоступны."""
+    path = MEDIA_DIR / name
+    if not re.fullmatch(r"[a-f0-9]{32}\.(jpg|png|webp)", name) or not path.is_file():
+        raise HTTPException(404, "Файл не найден")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 @app.get("/admin")
 def admin_page():
     return FileResponse(WEB_DIR / "admin.html")
@@ -1071,6 +1104,8 @@ from .seller import router as seller_router  # noqa: E402  (импорт пос�
 from .handover import router as handover_router, expire_awaiting  # noqa: E402
 app.include_router(seller_router)
 app.include_router(handover_router)
+from .returns import router as returns_router  # noqa: E402
+app.include_router(returns_router)
 
 
 # Web client is served from the root; relative asset paths also let /web run on any static host (demo mode).

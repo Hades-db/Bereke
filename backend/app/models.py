@@ -16,7 +16,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(120), default="")
-    role: Mapped[str] = mapped_column(String(10), default="client")  # client | admin
+    role: Mapped[str] = mapped_column(String(10), default="client")  # client | seller (только кабинет магазина)
     credit_limit: Mapped[int] = mapped_column(Integer, default=150000)
     kyc_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     kyc_selfie: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -37,7 +37,10 @@ class User(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # заблокирован владельцем: вход запрещён
     demo: Mapped[bool] = mapped_column(Boolean, default=False)  # запись из демо-истории (web/demo-history.json)
-    seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True)  # для role=seller: кабинет магазина
+    # доступ в кабинет магазина даёт seller_id, а не role: сотрудник магазина может одновременно быть покупателем с тем же номером
+    seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True)
+    seller_role: Mapped[str | None] = mapped_column(String(10), nullable=True)  # owner | manager | cashier
+    staff_name: Mapped[str] = mapped_column(String(80), default="")  # имя сотрудника, указанное магазином (ФИО покупателя магазину не видно)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -73,6 +76,11 @@ class Seller(Base):
     account: Mapped[str] = mapped_column(String(34), default="")
     commission_pct: Mapped[float] = mapped_column(Float, default=5.0)
     status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | active | blocked
+    kind: Mapped[str] = mapped_column(String(10), default="")  # ИП | ОсОО
+    head: Mapped[str] = mapped_column(String(80), default="")  # руководитель, подписавший партнёрский договор
+    hours: Mapped[str] = mapped_column(String(40), default="")  # часы работы для покупателей
+    docs: Mapped[dict] = mapped_column(JSON, default=dict)  # {"reg", "id", "store"} — файлы, приложенные к заявке
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # заявка подана через кабинет
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -101,6 +109,9 @@ class Product(Base):
     option_step: Mapped[int] = mapped_column(Integer, default=10000)  # доплата за каждый следующий вариант
     option_prices: Mapped[list] = mapped_column(JSON, default=list)  # точная цена каждого варианта (слитки по весу)
     colors: Mapped[list] = mapped_column(JSON, default=list)  # [{"name": .., "hex": ..}]
+    description: Mapped[str] = mapped_column(String(1500), default="")
+    photos: Mapped[list] = mapped_column(JSON, default=list)  # адреса фото (media/...), первое — главное
+    stocks: Mapped[list] = mapped_column(JSON, default=list)  # остаток каждого варианта; null — не отслеживается
     popular: Mapped[int] = mapped_column(Integer, default=5)
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
     seller: Mapped["Seller | None"] = relationship()
@@ -138,8 +149,13 @@ class Application(Base):
     handed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # акт приёма-передачи подписан покупателем
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True, index=True)
     commission_pct: Mapped[float] = mapped_column(Float, default=0.0)  # комиссия продавца на момент сделки
+    reserved: Mapped[bool] = mapped_column(Boolean, default=False)  # единица товара снята с остатка под этот заказ
+    handed_by_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # сотрудник, выдавший товар
+    handed_by: Mapped[str] = mapped_column(String(80), default="")
+    payout_id: Mapped[int | None] = mapped_column(ForeignKey("payouts.id"), nullable=True)  # каким переводом оплачен продавцу
     demo: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    returns: Mapped[list["ReturnRequest"]] = relationship(order_by="ReturnRequest.id")
     user: Mapped[User] = relationship()
     product: Mapped[Product] = relationship()
     installment: Mapped["Installment | None"] = relationship(back_populates="application", uselist=False)
@@ -150,7 +166,7 @@ class Installment(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), unique=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    status: Mapped[str] = mapped_column(String(12), default="active")  # active | closed
+    status: Mapped[str] = mapped_column(String(12), default="active")  # active | closed | returned
     auto_pay: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     application: Mapped[Application] = relationship(back_populates="installment")
@@ -224,6 +240,8 @@ class Handover(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
     seller_id: Mapped[int] = mapped_column(ForeignKey("sellers.id"))
+    staff_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    staff_name: Mapped[str] = mapped_column(String(80), default="")
     imei: Mapped[str] = mapped_column(String(40))
     photo: Mapped[str | None] = mapped_column(String(255), nullable=True)
     token: Mapped[str] = mapped_column(String(40), unique=True, index=True)  # содержимое QR
@@ -236,3 +254,25 @@ class Handover(Base):
     act_text: Mapped[str] = mapped_column(String(2000), default="")
     act_hash: Mapped[str] = mapped_column(String(64), default="")  # SHA-256 акта и доказательств — нельзя подменить задним числом
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class ReturnRequest(Base):
+    """Возврат или обмен: оформляет магазин, подтверждает покупатель кодом из SMS."""
+    __tablename__ = "returns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
+    seller_id: Mapped[int] = mapped_column(ForeignKey("sellers.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # return | exchange
+    reason: Mapped[str] = mapped_column(String(20))  # defect | unsuitable | other
+    note: Mapped[str] = mapped_column(String(300), default="")
+    old_serial: Mapped[str] = mapped_column(String(40), default="")
+    new_serial: Mapped[str] = mapped_column(String(40), default="")
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | confirmed | declined | canceled
+    down: Mapped[int] = mapped_column(Integer, default=0)  # первый взнос, который возвращает магазин
+    paid: Mapped[int] = mapped_column(Integer, default=0)  # платежи по графику, которые возвращает кредитор
+    staff_name: Mapped[str] = mapped_column(String(80), default="")
+    deducted_payout_id: Mapped[int | None] = mapped_column(ForeignKey("payouts.id"), nullable=True)  # из какой выплаты удержан возврат
+    act_text: Mapped[str] = mapped_column(String(2000), default="")
+    act_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -21,11 +21,12 @@ from sqlalchemy.orm import Session as DB
 from . import notify as N
 from . import lenders as LND
 from . import services
+from . import stock
 from .db import get_db
 from .main import (current_user, application_out, installment_out, check_otp, create_otp, own_application, fmt_phone,
                    DEV_MODE, UPLOAD_DIR)
-from .models import utcnow, User, Application, Installment, Payment, Handover, Seller
-from .seller import seller_user
+from .models import utcnow, User, Application, Installment, Payment, Handover, ReturnRequest, Seller
+from .seller import need, staff_name
 
 router = APIRouter(prefix="/api")
 QR_TTL = timedelta(minutes=3)
@@ -38,6 +39,7 @@ def expire_awaiting(db: DB):
     now = utcnow()
     for a in db.scalars(select(Application).where(Application.status == "awaiting", Application.handover_deadline < now)):
         a.status = "canceled"
+        stock.release(a)
         N.notify(db, a.user, "status", f"Договор {a.number} отменён", f"Товар {a.device} не был выдан в течение 72 часов. Рассрочка не начиналась, платить ничего не нужно.")
     db.commit()
 
@@ -89,6 +91,7 @@ def cancel_application(app_id: int, user: User = Depends(current_user), db: DB =
     if a.status not in ("offers", "approved", "awaiting"):
         raise HTTPException(400, "Эту заявку уже нельзя отменить")
     a.status = "canceled"
+    stock.release(a)
     db.commit()
     return application_out(a)
 
@@ -165,13 +168,14 @@ def confirm(hid: int, body: ConfirmActIn, request: Request, user: User = Depends
     now = utcnow()
     evidence = {"confirmed_at": now.isoformat() + "Z", "scanned_at": h.scanned_at.isoformat() + "Z", "geo": body.geo.model_dump() if body.geo else None,
                 "device": request.headers.get("user-agent", "")[:200], "ip": request.client.host if request.client else "",
-                "phone": fmt_phone(user.phone), "imei": h.imei, "photo": bool(h.photo)}
+                "phone": fmt_phone(user.phone), "imei": h.imei, "photo": bool(h.photo), "staff": h.staff_name}
     h.status, h.confirmed_at, h.evidence = "confirmed", now, evidence
     h.act_hash = hashlib.sha256((h.act_text + json.dumps(evidence, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
     inst = Installment(application_id=a.id, user_id=user.id)
     for row in services.build_schedule(date.today(), a.months, a.total, a.down_amount):
         inst.payments.append(Payment(**row))
     a.status, a.handed_at = "signed", now
+    a.handed_by_id, a.handed_by = h.staff_id, h.staff_name
     db.add(inst)
     db.flush()
     first = inst.payments[0]
@@ -187,17 +191,43 @@ def buyer_short(u: User) -> str:
     return f"{parts[1]} {parts[0][0]}." if len(parts) >= 2 else (parts[0] if parts else "Покупатель")
 
 
+def serials(db: DB, seller_id: int) -> dict[int, str]:
+    """Какой именно экземпляр сейчас у покупателя: номер из акта выдачи либо из последнего обмена."""
+    out = {h.application_id: h.imei for h in db.scalars(select(Handover).where(Handover.seller_id == seller_id, Handover.status == "confirmed"))}
+    q = select(ReturnRequest).where(ReturnRequest.seller_id == seller_id, ReturnRequest.kind == "exchange", ReturnRequest.status == "confirmed")
+    out.update({r.application_id: r.new_serial for r in db.scalars(q.order_by(ReturnRequest.id))})
+    return out
+
+
+def order_out(a: Application, imei: dict[int, str]) -> dict:
+    r = next((x for x in reversed(a.returns) if x.status in ("pending", "confirmed")), None)
+    return {"id": a.id, "number": a.number, "device": a.device, "color": a.color, "category": a.product.category, "buyer": buyer_short(a.user),
+            "price": a.price, "down": a.down_amount, "months": a.months, "lender": (LND.lender_info(a.lender) or {}).get("name", ""),
+            "status": a.status, "created_at": a.created_at.isoformat() + "Z",
+            "deadline": a.handover_deadline.isoformat() + "Z" if a.handover_deadline else None,
+            "handed_at": a.handed_at.isoformat() + "Z" if a.handed_at else None, "handed_by": a.handed_by, "imei": imei.get(a.id, ""),
+            "return": {"id": r.id, "kind": r.kind, "reason": r.reason, "note": r.note, "status": r.status, "down": r.down, "paid": r.paid,
+                       "staff": r.staff_name, "at": (r.confirmed_at or r.created_at).isoformat() + "Z"} if r else None}
+
+
 @router.get("/seller/orders")
-def orders(user: User = Depends(seller_user), db: DB = Depends(get_db)):
+def orders(user: User = Depends(need("orders")), db: DB = Depends(get_db)):
     expire_awaiting(db)
     wait = db.scalars(select(Application).where(Application.seller_id == user.seller_id, Application.status == "awaiting").order_by(Application.id))
     done = db.scalars(select(Application).where(Application.seller_id == user.seller_id, Application.handed_at.is_not(None)).order_by(Application.handed_at.desc()).limit(10))
-    imei = {h.application_id: h.imei for h in db.scalars(select(Handover).where(Handover.seller_id == user.seller_id, Handover.status == "confirmed"))}
-    row = lambda a: {"id": a.id, "number": a.number, "device": a.device, "color": a.color, "category": a.product.category, "buyer": buyer_short(a.user),
-                     "price": a.price, "down": a.down_amount, "lender": (LND.lender_info(a.lender) or {}).get("name", ""),
-                     "deadline": a.handover_deadline.isoformat() + "Z" if a.handover_deadline else None,
-                     "handed_at": a.handed_at.isoformat() + "Z" if a.handed_at else None, "imei": imei.get(a.id, "")}
-    return {"awaiting": [row(a) for a in wait], "handed": [row(a) for a in done]}
+    imei = serials(db, user.seller_id)
+    return {"awaiting": [order_out(a, imei) for a in wait], "handed": [order_out(a, imei) for a in done]}
+
+
+@router.get("/seller/orders/all")
+def all_orders(user: User = Depends(need("orders")), db: DB = Depends(get_db)):
+    """История: только заказы с подписанным договором. Чужие отказы банков магазину не показываем."""
+    expire_awaiting(db)
+    rows = db.scalars(select(Application).where(
+        Application.seller_id == user.seller_id, Application.status.in_(("awaiting", "signed", "returned", "canceled")),
+        Application.handover_deadline.is_not(None) | Application.handed_at.is_not(None)).order_by(Application.id.desc()))
+    imei = serials(db, user.seller_id)
+    return [order_out(a, imei) for a in rows]
 
 
 class HandoverIn(BaseModel):
@@ -205,19 +235,21 @@ class HandoverIn(BaseModel):
 
 
 @router.post("/seller/orders/{app_id}/handover")
-def start_handover(app_id: int, body: HandoverIn, user: User = Depends(seller_user), db: DB = Depends(get_db)):
+def start_handover(app_id: int, body: HandoverIn, user: User = Depends(need("orders")), db: DB = Depends(get_db)):
     expire_awaiting(db)
     a = db.get(Application, app_id)
     if not a or a.seller_id != user.seller_id:
         raise HTTPException(404, "Заказ не найден")
     if a.status != "awaiting":
         raise HTTPException(400, "Заказ уже выдан или отменён")
+    if a.user_id == user.id:
+        raise HTTPException(403, "Нельзя выдать товар самому себе — попросите другого сотрудника магазина")
     imei = check_serial(a.product.category, body.imei)
     for old in db.scalars(select(Handover).where(Handover.application_id == a.id, Handover.status.in_(("pending", "scanned")))):
         old.status = "expired"
     pending = set(db.scalars(select(Handover.code).where(Handover.status.in_(("pending", "scanned")))))
     code = next(c for c in (f"{random.randint(0, 999999):06d}" for _ in range(100)) if c not in pending)
-    h = Handover(application_id=a.id, seller_id=user.seller_id, imei=imei, token=secrets.token_urlsafe(18), code=code, expires_at=utcnow() + QR_TTL)
+    h = Handover(application_id=a.id, seller_id=user.seller_id, staff_id=user.id, staff_name=staff_name(user), imei=imei, token=secrets.token_urlsafe(18), code=code, expires_at=utcnow() + QR_TTL)
     db.add(h)
     db.commit()
     return {"id": h.id, "payload": QR_PREFIX + h.token, "code": h.code, "expires_at": h.expires_at.isoformat() + "Z", "ttl": int(QR_TTL.total_seconds()), "status": h.status}
@@ -234,13 +266,13 @@ def own_handover(db: DB, user: User, hid: int) -> Handover:
 
 
 @router.get("/seller/handovers/{hid}")
-def handover_status(hid: int, user: User = Depends(seller_user), db: DB = Depends(get_db)):
+def handover_status(hid: int, user: User = Depends(need("orders")), db: DB = Depends(get_db)):
     h = own_handover(db, user, hid)
     return {"id": h.id, "status": h.status, "imei": h.imei, "photo": bool(h.photo)}
 
 
 @router.post("/seller/handovers/{hid}/photo")
-async def handover_photo(hid: int, file: UploadFile = File(...), user: User = Depends(seller_user), db: DB = Depends(get_db)):
+async def handover_photo(hid: int, file: UploadFile = File(...), user: User = Depends(need("orders")), db: DB = Depends(get_db)):
     h = own_handover(db, user, hid)
     data = await file.read()
     if not data or len(data) > 8 * 1024 * 1024 or not (file.content_type or "").startswith("image/"):

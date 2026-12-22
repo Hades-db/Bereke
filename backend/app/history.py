@@ -17,6 +17,7 @@ from .models import User, Seller, Payout, Product, Application, Installment, Pay
 log = logging.getLogger("bereke.history")
 KG_OFFSET = timedelta(hours=6)  # время в истории — местное (Бишкек), в базе храним UTC
 DECLINE = "Недостаточно средств на карте"
+DEMO_STAFF = {"Ай-Стор Бишкек": [("Нурлан Асанов", "+996555100121", "manager"), ("Айгерим Токоева", "+996555100131", "cashier")]}
 BRAND_RU = {"elcart": "Элкарт", "visa": "Visa", "mastercard": "Mastercard"}
 
 
@@ -68,7 +69,12 @@ def load(db: DB, path: Path, today: date | None = None) -> bool:
         db.flush()
         for pi in prods:
             products[pi].seller_id = s.id
-        db.add(User(phone=phone, name=contact, role="seller", seller_id=s.id, credit_limit=0, card="", created_at=s.created_at))
+            if name == "Ай-Стор Бишкек":  # остальные магазины остаток не ведут
+                products[pi].stocks = [4 + (pi + k) * 5 % 11 for k in range(len(products[pi].storages))]
+        db.add(User(phone=phone, name=contact, role="seller", seller_id=s.id, seller_role="owner", staff_name=contact, credit_limit=0, card="", created_at=s.created_at))
+        s.head, s.kind, s.hours = contact, legal.split()[0], "10:00–20:00"
+        for st_name, st_phone, st_role in DEMO_STAFF.get(name, []):
+            db.add(User(phone=st_phone, name=st_name, role="seller", seller_id=s.id, seller_role=st_role, staff_name=st_name, credit_limit=0, card="", created_at=s.created_at))
         sellers.append(s)
     users, cards = [], []
     for i, (name, phone, pin, off, limit, brand, bank, last4, blocked, kyc) in enumerate(data["users"]):
@@ -84,7 +90,7 @@ def load(db: DB, path: Path, today: date | None = None) -> bool:
         db.add(c)
         cards.append(c)
     db.flush()
-    owed_by_seller: dict[int, list[tuple[date, int]]] = {}
+    owed_by_seller: dict[int, list[tuple[date, int, Application]]] = {}
     for k, (ui, pi, vi, ci, months, down, off, status, employer, income, contact, pts, note, auto, kind, param, hh, mm) in enumerate(data["apps"], 1):
         p, u = products[pi], users[ui]
         c = services.calc(services.final_price(p.price, p.storages, p.storages[vi], p.option_step, p.option_prices), months, down)
@@ -99,9 +105,9 @@ def load(db: DB, path: Path, today: date | None = None) -> bool:
         db.flush()
         if status != "signed":
             continue
-        owed_by_seller.setdefault(seller.id, []).append((day, c["price"] - c["down_amount"] - services.commission(c["price"], seller.commission_pct)))
+        owed_by_seller.setdefault(seller.id, []).append((day, c["price"] - c["down_amount"] - services.commission(c["price"], seller.commission_pct), a))
         inst = Installment(application_id=a.id, user_id=u.id, auto_pay=bool(auto), created_at=a.created_at + timedelta(minutes=20))
-        a.handed_at = inst.created_at
+        a.handed_at, a.handed_by = inst.created_at, seller.contact
         rows = services.build_schedule(day, months, c["total"], c["down_amount"])
         for r in rows:
             inst.payments.append(Payment(**r))
@@ -134,15 +140,19 @@ def load(db: DB, path: Path, today: date | None = None) -> bool:
     # еженедельные выплаты продавцам по понедельникам за сделки прошлой недели
     payouts = []
     for sid, rows in owed_by_seller.items():
-        first = min(d for d, _ in rows)
+        first = min(r[0] for r in rows)
         monday = first + timedelta(days=7 - first.weekday())
         while monday <= today:
-            amount = sum(v for d, v in rows if monday - timedelta(days=7) <= d < monday)
-            if amount:
-                payouts.append((monday, sid, amount))
+            week = [r for r in rows if monday - timedelta(days=7) <= r[0] < monday]
+            if week:
+                payouts.append((monday, sid, sum(r[1] for r in week), [r[2] for r in week]))
             monday += timedelta(days=7)
-    for n, (d, sid, amount) in enumerate(sorted(payouts), 1):
-        db.add(Payout(seller_id=sid, amount=amount, reference=f"ПП-{n:06d}", demo=True, created_at=at(d, 11, 30)))
+    for n, (d, sid, amount, paid) in enumerate(sorted(payouts, key=lambda x: x[:2]), 1):
+        out = Payout(seller_id=sid, amount=amount, reference=f"ПП-{n:06d}", demo=True, created_at=at(d, 11, 30))
+        db.add(out)
+        db.flush()
+        for a in paid:
+            a.payout_id = out.id
     db.commit()
     log.info("demo history loaded: %d sellers, %d users, %d applications, %d payouts",
              len(sellers), len(users), len(data["apps"]), len(payouts))
