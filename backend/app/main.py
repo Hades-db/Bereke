@@ -1,7 +1,7 @@
 import logging
+import math
 import re
 import os
-import random
 import secrets
 import uuid
 from datetime import timedelta, date
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session as DB
 
 from . import services
 from .db import Base, engine, get_db, SessionLocal
-from .models import utcnow  # noqa
+from .models import utcnow, DEFAULT_LIMIT  # noqa
 from .models import User, Session, Otp, Product, Application, Installment, Payment, Notification, Card, Transaction, Seller
 from . import payments as P
 from . import notify as N
@@ -39,6 +39,7 @@ DEMO_PROFILE = {  # демо-клиент зарегистрирован, но �
 }
 DEMO_HISTORY = os.getenv("BEREKE_DEMO_HISTORY", "1") == "1"  # загрузить демо-историю бизнеса в пустую базу
 BLOCKED_MSG = "Аккаунт заблокирован. Обратитесь в поддержку Bereke: +996 312 000 000"
+BUY_BLOCKED_MSG = "Новые покупки приостановлены. Платить по договорам можно как обычно. Поддержка: +996 312 000 000"
 
 app = FastAPI(title="Bereke API", version="0.1.0")
 
@@ -68,7 +69,7 @@ def product_out(p: Product, full: bool = False) -> dict:
         "option_label": p.option_label, "option_step": p.option_step, "option_prices": p.option_prices or [],
         "color_name": p.color_name, "color_hex": p.color_hex, "colors": product_colors(p),
         "storages": p.storages, "popular": p.popular, "active": p.active, "seller_id": p.seller_id,
-        "description": p.description or "", "photos": p.photos or [],
+        "description": p.description or "", "photos": p.photos or [], "monthly_from": (LND.best_terms(p.price, 12) or {}).get("monthly", 0),
         "stocks": [n if n is None or full else min(n, 5) for n in p.stocks or []],
         "seller": seller_card(p.seller),
     }
@@ -78,12 +79,20 @@ def seller_card(s) -> dict | None:
     """Кто продаёт товар — показывается покупателю в каталоге и в договоре."""
     if not s:
         return None
-    return {"id": s.id, "name": s.name, "legal_name": s.legal_name, "address": s.address, "inn": s.inn, "hours": s.hours or ""}
+    return {"id": s.id, "name": s.name, "legal_name": s.legal_name, "address": s.address, "inn": s.inn, "hours": s.hours or "", "active": s.status == "active"}
 
 
-def create_otp(db: DB, phone: str, purpose: str) -> str:
-    code = f"{random.randint(0, 9999):04d}"
-    db.add(Otp(phone=phone, purpose=purpose, code=code, expires_at=utcnow() + timedelta(minutes=5)))
+SMS_LIMIT, SMS_WINDOW = int(os.getenv("BEREKE_SMS_LIMIT", "10")), timedelta(minutes=10)
+
+
+def create_otp(db: DB, phone: str, purpose: str, minutes: int = 5) -> str:
+    """Код из SMS. Не больше SMS_LIMIT кодов на номер за 10 минут: SMS платные, и чужой номер нельзя завалить сообщениями."""
+    recent = db.scalars(select(Otp.created_at).where(Otp.phone == phone, Otp.purpose != "shop-ticket", Otp.created_at > utcnow() - SMS_WINDOW).order_by(Otp.id)).all()
+    if len(recent) >= SMS_LIMIT:
+        wait = max(1, math.ceil((recent[-SMS_LIMIT] + SMS_WINDOW - utcnow()).total_seconds() / 60))
+        raise HTTPException(429, f"Слишком много кодов подряд. Попробуйте через {wait} мин.")
+    code = f"{secrets.randbelow(10000):04d}"
+    db.add(Otp(phone=phone, purpose=purpose, code=code, expires_at=utcnow() + timedelta(minutes=minutes)))
     db.commit()
     return code  # real deployment: send via SMS gateway (Nikita.kg / SMSPro.kg)
 
@@ -108,10 +117,21 @@ def current_user(authorization: str = Header(default=""), db: DB = Depends(get_d
     s = db.get(Session, token) if token else None
     if not s:
         raise HTTPException(401, "Требуется авторизация")
-    user = db.get(User, s.user_id)
+    return db.get(User, s.user_id)
+
+
+def buyer(user: User = Depends(current_user)) -> User:
+    """Новые покупки. Заблокированный клиент их не оформляет, но входит и платит по действующим договорам через current_user."""
     if user.blocked:
-        raise HTTPException(403, BLOCKED_MSG)
+        raise HTTPException(403, BUY_BLOCKED_MSG)
     return user
+
+
+def check_shop(a: Application):
+    """Приостановленный магазин ничего не оформляет и не выдаёт: иначе покупатель отдаст взнос и получит долг."""
+    s = a.product.seller
+    if s and s.status != "active":
+        raise HTTPException(403, "Магазин временно приостановлен. Не вносите взнос: от покупки можно отказаться бесплатно")
 
 
 def paid_count(inst: Installment) -> int:
@@ -124,6 +144,7 @@ def installment_out(inst: Installment) -> dict:
     if inst.status == "returned":  # товар возвращён: платить больше нечего
         unpaid = []
     nxt = unpaid[0] if unpaid else None
+    fines = {p.number: N.owed(p) - p.amount for p in unpaid}
     return {
         "id": inst.id, "number": a.number, "device": a.device, "color": a.color,
         "product": product_out(a.product), "price": a.price, "down_amount": a.down_amount,
@@ -131,17 +152,19 @@ def installment_out(inst: Installment) -> dict:
         "total": round(a.total), "monthly": round(a.monthly),
         "months_total": len(inst.payments), "months_paid": paid_count(inst),
         "next_date": nxt.due_date.isoformat() if nxt else None,
-        "next_amount": nxt.amount if nxt else 0,
-        "remaining": sum(p.amount for p in unpaid),
+        "next_amount": N.owed(nxt) if nxt else 0, "next_penalty": fines[nxt.number] if nxt else 0,
+        "remaining": sum(p.amount for p in unpaid), "penalty": sum(fines.values()),
         "auto_pay": inst.auto_pay,
         "status": {"closed": "Погашена", "returned": "Возврат"}.get(inst.status, "Активна"),
         "schedule": [
-            {"number": p.number, "due_date": p.due_date.isoformat(), "amount": p.amount, "paid": bool(p.paid_at)}
+            {"number": p.number, "due_date": p.due_date.isoformat(), "amount": p.amount, "paid": bool(p.paid_at),
+             "penalty": p.penalty if p.paid_at else fines.get(p.number, 0)}
             for p in inst.payments
         ],
     }
 
 
+OFFER_TTL = timedelta(days=3)  # столько действуют ответы банков: потом доход и долги клиента могли измениться
 STATUS_RU = {"new": "Новая", "offers": "Ждёт выбора банка", "awaiting": "Ждёт получения товара", "canceled": "Отменена", "review": "На проверке", "approved": "Одобрено", "rejected": "Отказ", "signed": "Подписано", "returned": "Возврат"}
 
 
@@ -161,6 +184,7 @@ def application_out(a: Application, admin: bool = False) -> dict:
         "status": a.status, "status_ru": STATUS_RU[a.status], "score_note": a.score_note,
         "created_at": a.created_at.isoformat(), "contact_info": a.contact_info, "offers": a.offers or [],
         "lender": LND.lender_info(a.lender), "seller": seller_card(a.product.seller if a.product else None),
+        "offers_until": (a.created_at + OFFER_TTL).isoformat() + "Z" if a.status in ("offers", "approved") else None,
         "handover_deadline": a.handover_deadline.isoformat() + "Z" if a.handover_deadline else None,
         "handed_at": a.handed_at.isoformat() + "Z" if a.handed_at else None,
         "return": buyer_return(a),
@@ -195,8 +219,6 @@ def verify(body: VerifyIn, db: DB = Depends(get_db)):
     phone = norm_phone(body.phone)
     check_otp(db, phone, "login", body.code.strip())
     user = db.scalars(select(User).where(User.phone == phone)).first()
-    if user and user.blocked:
-        raise HTTPException(403, BLOCKED_MSG)
     if not user:  # аккаунт создаётся только регистрацией (личные данные + контакты семьи)
         raise HTTPException(404, "Аккаунт с этим номером не найден — зарегистрируйтесь")
     token = secrets.token_hex(24)
@@ -251,9 +273,6 @@ def login(body: LoginIn, db: DB = Depends(get_db)):
             db.commit()
         raise HTTPException(401, "Неверный номер телефона или пароль")
     user.failed_logins, user.locked_until = 0, None
-    if user.blocked:
-        db.commit()
-        raise HTTPException(403, BLOCKED_MSG)
     return new_session(db, user)
 
 
@@ -365,6 +384,7 @@ def register(body: RegisterIn, db: DB = Depends(get_db)):
         db.add(user)
     for k, v in data.items():
         setattr(user, k, v)
+    user.credit_limit = user.credit_limit or DEFAULT_LIMIT  # у сотрудника магазина до этого лимита не было
     user.contacts, user.role = contacts, "client"  # сотрудник магазина тоже может стать покупателем
     set_password(user, body.password)
     db.commit()
@@ -434,7 +454,7 @@ def me_out(u: User) -> dict:
         "kyc_id": bool(u.kyc_id), "kyc_id_back": bool(u.kyc_id_back), "kyc_selfie": bool(u.kyc_selfie),
         "passport": u.passport or "", "city": u.city, "address": u.address, "contacts": u.contacts or [],
         "birth_date": (b.isoformat() if (b := T.birth_date(u.pin or "")) else None),
-        "kyc_verified": u.kyc_verified, "tunduk": u.tunduk,
+        "kyc_verified": u.kyc_verified, "tunduk": u.tunduk, "blocked": u.blocked,
         "selfie_doc_fresh": bool(u.selfie_doc_at and u.selfie_doc_at > utcnow() - timedelta(hours=1)),
     }
 
@@ -471,18 +491,19 @@ def kyc_verify(user: User = Depends(current_user), db: DB = Depends(get_db)):
     if not user.pin or not user.name:
         raise HTTPException(400, "Заполните ФИО и ПИН в профиле")
     user.tunduk = {**T.check(user.pin, user.city), "checked_at": utcnow().isoformat() + "Z"}
-    user.kyc_verified = True
+    user.kyc_verified, user.credit_limit = True, user.credit_limit or DEFAULT_LIMIT
     db.commit()
     return me_out(user)
 
 
 @app.patch("/api/me")
 def update_me(body: ProfileIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+    changed = [k for k in ("name", "pin", "passport") if (v := getattr(body, k)) is not None and v.strip().upper() != (getattr(user, k) or "").upper()]
+    if changed and user.kyc_verified or "pin" in changed and user.tunduk:  # ПИН человека не меняется никогда
+        raise HTTPException(400, "ФИО, ПИН и документ подтверждены идентификацией — для изменения обратитесь в поддержку")
     if body.name is not None:
         user.name = body.name.strip()
     if body.pin is not None:
-        if user.kyc_verified and body.pin != user.pin:
-            raise HTTPException(400, "ПИН подтверждён идентификацией — для изменения обратитесь в поддержку")
         user.pin = body.pin
     if body.passport is not None:
         user.passport = body.passport.upper()
@@ -576,9 +597,12 @@ def calc(body: CalcIn, db: DB = Depends(get_db)):
     if not p or not p.active or p.deleted or body.storage not in p.storages:
         raise HTTPException(404, "Товар не найден")
     try:
-        return services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
+        c = services.calc(services.final_price(p.price, p.storages, body.storage, p.option_step, p.option_prices), body.months, body.down_pct)
     except ValueError as e:
         raise HTTPException(422, str(e))
+    amount = c["price"] - c["down_amount"]
+    t = LND.best_terms(amount, c["months"]) or {"monthly": 0, "overpayment": 0}  # 0 — такую сумму не даёт ни одна организация
+    return {**c, **t, "total": c["price"] + t["overpayment"]}
 
 
 # ---------- applications ----------
@@ -586,8 +610,25 @@ class ApplicationIn(CalcIn):
     contact: ContactIn  # контактное лицо по заявке и кем приходится
 
 
+def commitments(db: DB, user: User) -> tuple[int, int]:
+    """Что покупатель уже взял через Bereke: (остаток долга, платежи в месяц). Подписанный, но не выданный договор тоже считается."""
+    insts = db.scalars(select(Installment).where(Installment.user_id == user.id, Installment.status == "active")).all()
+    wait = db.scalars(select(Application).where(Application.user_id == user.id, Application.status == "awaiting")).all()
+    return (round(sum(N.remaining(i) for i in insts) + sum(a.total - a.down_amount for a in wait)),
+            round(sum(i.application.monthly for i in insts) + sum(a.monthly for a in wait)))
+
+
+def check_limit(db: DB, user: User, amount: int) -> int:
+    """Проверяет лимит и возвращает текущую ежемесячную нагрузку. Нужна и при подписании: заявок может быть несколько сразу."""
+    debt, load = commitments(db, user)
+    free = max(0, user.credit_limit - debt)
+    if amount > free:
+        raise HTTPException(400, f"Нужно {N.money(amount)}, а доступный лимит — {N.money(free)}. " + ("Увеличьте первый взнос или выберите товар дешевле" if free else "Лимит освободится, когда погасите действующую рассрочку"))
+    return load
+
+
 @app.post("/api/applications")
-def create_application(body: ApplicationIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+def create_application(body: ApplicationIn, user: User = Depends(buyer), db: DB = Depends(get_db)):
     """Данные клиента берутся из профиля и Түндүк; заявка уходит всем банкам и МКК, клиент выбирает предложение."""
     if not user.kyc_verified or not user.tunduk:
         raise HTTPException(400, "Сначала пройдите идентификацию в профиле")
@@ -609,7 +650,8 @@ def create_application(body: ApplicationIn, user: User = Depends(current_user), 
     colors = [x["name"] for x in product_colors(p)]
     color = body.color if body.color in colors else colors[0]
     tk = user.tunduk
-    offers = LND.offers(user.pin, tk, c["price"], c["down_amount"], c["months"])
+    load = check_limit(db, user, c["price"] - c["down_amount"])
+    offers = LND.offers(user.pin, tk, c["price"], c["down_amount"], c["months"], load)
     ok = [o for o in offers if o["status"] == "approved"]
     best = next((o for o in ok if o.get("best")), None)
     n = (db.scalar(select(func.count(Application.id))) or 0) + 1
@@ -637,8 +679,8 @@ class ChooseIn(BaseModel):
 
 
 @app.post("/api/applications/{app_id}/choose")
-def choose_lender(app_id: int, body: ChooseIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
-    a = own_application(db, user, app_id)
+def choose_lender(app_id: int, body: ChooseIn, user: User = Depends(buyer), db: DB = Depends(get_db)):
+    a = open_offer(db, user, app_id)
     if a.status not in ("offers", "approved"):
         raise HTTPException(400, "Заявка уже оформлена или закрыта")
     o = next((x for x in a.offers or [] if x["code"] == body.lender and x["status"] == "approved"), None)
@@ -664,11 +706,26 @@ def own_application(db: DB, user: User, app_id: int) -> Application:
     return a
 
 
-@app.post("/api/applications/{app_id}/sign-code")
-def sign_code(app_id: int, user: User = Depends(current_user), db: DB = Depends(get_db)):
+def open_offer(db: DB, user: User, app_id: int) -> Application:
+    expire_awaiting(db)
     a = own_application(db, user, app_id)
+    if a.status == "canceled":
+        raise HTTPException(400, "Заявка отменена или ответы банков истекли — отправьте новую")
+    return a
+
+
+def ready_to_sign(db: DB, user: User, app_id: int) -> Application:
+    a = open_offer(db, user, app_id)
     if a.status != "approved":
-        raise HTTPException(400, "Заявка не одобрена")
+        raise HTTPException(400, "Заявка не одобрена или уже подписана")
+    check_shop(a)
+    check_limit(db, user, a.price - a.down_amount)
+    return a
+
+
+@app.post("/api/applications/{app_id}/sign-code")
+def sign_code(app_id: int, user: User = Depends(buyer), db: DB = Depends(get_db)):
+    a = ready_to_sign(db, user, app_id)
     code = create_otp(db, user.phone, f"sign:{a.id}")
     return {"sent": True, **({"dev_code": code} if DEV_MODE else {})}
 
@@ -678,10 +735,8 @@ class SignIn(BaseModel):
 
 
 @app.post("/api/applications/{app_id}/sign")
-def sign(app_id: int, body: SignIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
-    a = own_application(db, user, app_id)
-    if a.status != "approved":
-        raise HTTPException(400, "Заявка не одобрена или уже подписана")
+def sign(app_id: int, body: SignIn, user: User = Depends(buyer), db: DB = Depends(get_db)):
+    a = ready_to_sign(db, user, app_id)
     if stock.left(a.product, a.storage) == 0:
         raise HTTPException(400, "Товар закончился, пока вы оформляли заявку. Долга нет — выберите другой вариант")
     check_otp(db, user.phone, f"sign:{a.id}", body.code.strip())
@@ -726,7 +781,7 @@ def instant_pay(db: DB, user: User, inst: Installment, payments: list[Payment], 
     reason = P.decline_reason(card)
     if reason:
         raise HTTPException(402, reason)
-    tx = Transaction(user_id=user.id, installment_id=inst.id, card_id=card.id, kind=kind, amount=sum(p.amount for p in payments),
+    tx = Transaction(user_id=user.id, installment_id=inst.id, card_id=card.id, kind=kind, amount=sum(N.owed(p) for p in payments),
                      payment_numbers=[p.number for p in payments])
     db.add(tx)
     db.flush()
@@ -840,7 +895,7 @@ def checkout(inst_id: int, body: CheckoutIn, user: User = Depends(current_user),
         card = P.default_card(db, user)
     if not card:
         raise HTTPException(400, "Выберите карту для оплаты")
-    tx = Transaction(user_id=user.id, installment_id=inst.id, card_id=card.id, kind=kind, amount=sum(p.amount for p in pays),
+    tx = Transaction(user_id=user.id, installment_id=inst.id, card_id=card.id, kind=kind, amount=sum(N.owed(p) for p in pays),
                      payment_numbers=[p.number for p in pays])
     db.add(tx)
     db.flush()

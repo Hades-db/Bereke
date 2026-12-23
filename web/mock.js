@@ -2,7 +2,7 @@
    если бэкенд недоступен (например, статический хостинг) — для презентаций без сервера. */
 const Mock = (() => {
   const KEY = 'bereke_mock_v13', TERMS = [3, 6, 12, 24];
-  const BLOCKED = 'Аккаунт заблокирован. Обратитесь в поддержку Bereke: +996 312 000 000';
+  const BLOCKED = 'Аккаунт заблокирован. Обратитесь в поддержку Bereke: +996 312 000 000', BUY_BLOCKED = 'Новые покупки приостановлены. Платить по договорам можно как обычно. Поддержка: +996 312 000 000';
   // Сгенерировано из backend/app/main.py (SEED_PRODUCTS, CATEGORIES): category, brand, name, price, variants, label, step, popular, colors[, variant prices]
   const SEED = [["phones", "Apple", "iPhone 16 Pro", 124900, ["128 ГБ", "256 ГБ", "512 ГБ", "1 ТБ"], "Память", 10000, 10, [["Desert Titanium", "#C8A68A"], ["Natural Titanium", "#BDB6AA"], ["Black Titanium", "#3B3B3D"]]], ["phones", "Apple", "iPhone 15", 79900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 10000, 9, [["Black", "#2E3035"], ["Blue", "#D5DEE6"], ["Pink", "#F2D9DA"]]], ["phones", "Samsung", "Galaxy S24 Ultra", 108500, ["256 ГБ", "512 ГБ"], "Память", 10000, 8, [["Titanium Gray", "#7E7D79"], ["Titanium Black", "#2F3033"], ["Titanium Violet", "#4F4A5C"]]], ["phones", "Samsung", "Galaxy A55 5G", 38900, ["128 ГБ", "256 ГБ"], "Память", 5000, 7, [["Awesome Navy", "#2B3445"], ["Awesome Lilac", "#CDBFE0"], ["Awesome Iceblue", "#C7DDEA"]]], ["phones", "Xiaomi", "Xiaomi 14T Pro", 54500, ["256 ГБ", "512 ГБ"], "Память", 8000, 6, [["Titan Blue", "#3E5A7A"], ["Titan Black", "#2B2B2D"], ["Titan Gray", "#9A9C9E"]]], ["phones", "Xiaomi", "Redmi Note 13 Pro+", 31900, ["256 ГБ", "512 ГБ"], "Память", 5000, 8, [["Moonlight White", "#EEECE8"], ["Midnight Black", "#232427"], ["Aurora Purple", "#9C86C7"]]], ["laptops", "Apple", "MacBook Air 13 M3", 109900, ["8/256 ГБ", "16/512 ГБ", "24/1 ТБ"], "Конфигурация", 25000, 9, [["Midnight", "#2E3642"], ["Starlight", "#E3DCD0"], ["Space Gray", "#7D7E80"]]], ["laptops", "ASUS", "Vivobook 15 OLED", 52900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 7000, 7, [["Quiet Blue", "#3A4A66"], ["Cool Silver", "#C9CCCF"]]], ["laptops", "Lenovo", "IdeaPad Slim 5", 64900, ["16/512 ГБ", "16/1 ТБ"], "Конфигурация", 8000, 6, [["Cloud Grey", "#8E9196"], ["Abyss Blue", "#2D3B55"]]], ["tablets", "Apple", "iPad Air 11 M2", 69900, ["128 ГБ", "256 ГБ", "512 ГБ"], "Память", 12000, 8, [["Space Gray", "#6E6F72"], ["Blue", "#9DB3C9"], ["Purple", "#C8B9D8"]]], ["tablets", "Samsung", "Galaxy Tab S9 FE", 36900, ["128 ГБ", "256 ГБ"], "Память", 6000, 6, [["Gray", "#6F7378"], ["Mint", "#BFE3D3"], ["Lavender", "#CFC4E6"]]], ["tv", "Samsung", "Crystal UHD DU8000", 42900, ["50\"", "55\"", "65\""], "Диагональ", 12000, 8, [["Black", "#1F2022"]]], ["tv", "LG", "OLED evo C4", 129900, ["48\"", "55\""], "Диагональ", 20000, 7, [["Dark Silver", "#3A3B3E"]]], ["tv", "Xiaomi", "TV A Pro 2025", 24900, ["43\"", "50\"", "55\""], "Диагональ", 6000, 7, [["Black", "#1E1F21"]]], ["audio", "Apple", "AirPods Pro 2", 24900, ["USB-C"], "Версия", 0, 9, [["White", "#F4F4F2"]]], ["audio", "Sony", "WH-1000XM5", 32900, ["Стандарт"], "Комплект", 0, 7, [["Black", "#2A2A2C"], ["Silver", "#D9D6CF"], ["Midnight Blue", "#2C3A55"]]], ["audio", "JBL", "Tune 770NC", 9900, ["Стандарт"], "Комплект", 0, 6, [["Black", "#232325"], ["Blue", "#3E63B6"], ["White", "#EDEDEB"]]], ["watches", "Apple", "Watch Series 10", 39900, ["42 мм", "46 мм"], "Размер", 3000, 8, [["Jet Black", "#26272A"], ["Rose Gold", "#E3C3B5"], ["Silver", "#D6D8DA"]]], ["watches", "Samsung", "Galaxy Watch7", 22900, ["40 мм", "44 мм"], "Размер", 2500, 6, [["Green", "#4E5B4C"], ["Cream", "#E8E2D6"], ["Silver", "#C9CBCD"]]], ["appliances", "Samsung", "Холодильник RB38", 59900, ["385 л"], "Объём", 0, 7, [["Нержавейка", "#B9BDC1"], ["Графит", "#5A5D62"], ["Белый", "#F2F2F0"]]], ["appliances", "LG", "Стиральная машина AI DD", 34900, ["7 кг", "9 кг"], "Загрузка", 6000, 7, [["Белый", "#F3F3F1"], ["Графит", "#4D5055"]]], ["appliances", "Dyson", "Пылесос V15 Detect", 54900, ["Absolute"], "Комплектация", 0, 6, [["Yellow/Nickel", "#D8B13A"]]], ["gaming", "Sony", "PlayStation 5 Slim", 46900, ["Digital", "с дисководом"], "Версия", 6000, 9, [["White", "#F2F2F0"]]], ["gaming", "Nintendo", "Switch OLED", 29900, ["64 ГБ"], "Память", 0, 7, [["Neon Red/Blue", "#E60012"], ["White", "#EDEDEB"]]], ["jewelry", "SOKOLOV", "Кольцо с бриллиантом 0,3 кт", 89900, ["16", "16,5", "17", "17,5", "18"], "Размер", 0, 9, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"]]], ["jewelry", "SOKOLOV", "Серьги с бриллиантами", 64900, ["Пара"], "Комплект", 0, 8, [["Белое золото 585", "#E4E4E1"], ["Жёлтое золото 585", "#D9AE55"]]], ["jewelry", "Bereke Gold", "Цепь «Бисмарк» 585", 54900, ["45 см", "50 см", "55 см"], "Длина", 6000, 8, [["Жёлтое золото 585", "#D9AE55"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Bereke Gold", "Обручальные кольца, пара", 39900, ["Подбор размера в салоне"], "Размеры", 0, 7, [["Жёлтое золото 585", "#D9AE55"], ["Розовое золото 585", "#E2A88F"], ["Белое золото 585", "#E4E4E1"]]], ["jewelry", "Pandora", "Браслет Moments с шармами", 14900, ["17 см", "19 см", "21 см"], "Длина", 0, 6, [["Серебро 925", "#CFD3D6"], ["Розовое золото", "#E2A88F"]]], ["gold", "НБКР", "Мерный слиток золота 999,9", 11900, ["1 г", "2 г", "5 г", "10 г"], "Вес", 0, 9, [["Золото 999,9", "#D8B04C"]], [11900, 23400, 57500, 113900]], ["gold", "НБКР", "Мерный слиток серебра 999", 8900, ["50 г", "100 г", "250 г"], "Вес", 0, 6, [["Серебро 999", "#CDD1D5"]], [8900, 16900, 40900]]];
   const CATS = [["phones", "Смартфоны"], ["laptops", "Ноутбуки"], ["tablets", "Планшеты"], ["tv", "Телевизоры"], ["audio", "Наушники и аудио"], ["watches", "Умные часы"], ["appliances", "Бытовая техника"], ["gaming", "Игровые консоли"], ["jewelry", "Ювелирные украшения"], ["gold", "Золото и слитки"]];
@@ -50,31 +50,33 @@ const Mock = (() => {
   const pwHash = async (ph, pw) => 'sha256:' + await sha('bereke:' + ph + ':' + pw);
   const pwCheck = async (u, pw) => (u.pw && u.pw.startsWith('demo:') ? u.pw === 'demo:' + pw : u.pw === await pwHash(u.phone, pw));
   const pwProblem = (pw) => (!pw || pw.length < 8 ? 'Пароль должен быть не короче 8 символов' : !/[A-Za-zА-Яа-яЁё]/.test(pw) || !/\d/.test(pw) ? 'Пароль должен содержать буквы и цифры' : null);
+  // ограничение числа SMS есть только на сервере (create_otp): в демо сообщения не отправляются
   const otpNew = (ph, purpose) => { const c = String(Math.floor(1000 + Math.random() * 9000)); db.otp[ph + ':' + purpose] = c; return c; };
   const session = (u) => { const t = Math.random().toString(16).slice(2) + Date.now().toString(16); db.sessions[t] = u.id; return { token: t, user: meOut(u) }; };
   const newUser = (ph) => { const u = { id: nextId(db.users), created_at: new Date().toISOString(), phone: ph, name: '', pin: '', role: 'client', credit_limit: 150000, card: 'Элкарт •••• 4821', kyc_id: false, kyc_id_back: false, kyc_selfie: false, failed: 0, lockedUntil: 0 }; db.users.push(u); return u; };
   const kycDone = (u) => !!(u.kyc_id && u.kyc_id_back && u.kyc_selfie);
   const colorsOf = (p) => p.colors && p.colors.length ? p.colors : [{ name: p.color_name, hex: p.color_hex }];
   const meOut = (u) => { const b = u.pin && birthOf(u.pin); return { id: u.id, phone: phoneFmt(u.phone), name: u.name, role: u.role, credit_limit: u.credit_limit, card: u.card, pin: u.pin || '', has_password: !!u.pw, kyc_id: !!u.kyc_id, kyc_id_back: !!u.kyc_id_back, kyc_selfie: !!u.kyc_selfie,
-    passport: u.passport || '', city: u.city || '', address: u.address || '', contacts: u.contacts || [], birth_date: b ? iso(b) : null, kyc_verified: !!u.kyc_verified, tunduk: u.tunduk || null, selfie_doc_fresh: !!(u.selfieDocAt && Date.now() - u.selfieDocAt < 3600e3) }; };
+    passport: u.passport || '', city: u.city || '', address: u.address || '', contacts: u.contacts || [], birth_date: b ? iso(b) : null, kyc_verified: !!u.kyc_verified, tunduk: u.tunduk || null, blocked: !!u.blocked, selfie_doc_fresh: !!(u.selfieDocAt && Date.now() - u.selfieDocAt < 3600e3) }; };
   const retOf = (a) => [...(db.returns || [])].reverse().find((x) => x.application_id === a.id && ['pending', 'confirmed'].includes(x.status)) || null;
   const buyerReturn = (a) => { const r = retOf(a); return r && { id: r.id, kind: r.kind, reason: r.reason, note: r.note, status: r.status, down: r.down, paid: r.paid, new_serial: r.new_serial, act_text: r.act_text, created_at: r.created_at }; };
-  const pubProduct = (p) => ({ ...p, colors: colorsOf(p), description: p.description || '', photos: p.photos || [], stocks: (p.stocks || []).map((n) => (n == null ? null : Math.min(n, 5))), seller: sellerCard(p.seller_id) });
+  const pubProduct = (p) => ({ ...p, colors: colorsOf(p), description: p.description || '', photos: p.photos || [], monthly_from: monthlyFrom(p), stocks: (p.stocks || []).map((n) => (n == null ? null : Math.min(n, 5))), seller: sellerCard(p.seller_id) });
   const stockLeft = (p, v) => { const n = (p.stocks || [])[p.storages.indexOf(v)]; return n === undefined ? null : n; };
   const stockAdd = (p, v, n) => { const c = stockLeft(p, v); if (c == null) return false; p.stocks[p.storages.indexOf(v)] = Math.max(0, c + n); return true; };
   const prodOf = (a) => db.products.find((x) => x.id === a.product_id);
   const release = (a) => { if (a.reserved) { stockAdd(prodOf(a), a.storage, 1); a.reserved = false; } };
+  const OFFER_TTL = 3 * 864e5; // столько действуют ответы банков
   const appOut = (a, admin) => {
     const u = db.users.find((x) => x.id === a.user_id);
-    const o = { id: a.id, number: a.number, device: a.device, storage: a.storage, color: a.color, product_id: a.product_id, price: a.price, financed: a.total - a.down_amount, months: a.months, down_pct: a.down_pct, down_amount: a.down_amount, monthly: a.monthly, overpayment: a.overpayment, total: a.total, status: a.status, status_ru: RU[a.status], score_note: a.score_note, created_at: a.created_at, contact_info: a.contact_info || null, offers: a.offers || [], lender: lenderInfo(a.lender), seller: sellerCard(a.seller_id), handover_deadline: a.handover_deadline || null, handed_at: a.handed_at || null, return: buyerReturn(a) };
+    const o = { id: a.id, number: a.number, device: a.device, storage: a.storage, color: a.color, product_id: a.product_id, price: a.price, financed: a.total - a.down_amount, months: a.months, down_pct: a.down_pct, down_amount: a.down_amount, monthly: a.monthly, overpayment: a.overpayment, total: a.total, status: a.status, status_ru: RU[a.status], score_note: a.score_note, created_at: a.created_at, contact_info: a.contact_info || null, offers: a.offers || [], lender: lenderInfo(a.lender), seller: sellerCard(a.seller_id), offers_until: ['offers', 'approved'].includes(a.status) ? new Date(Date.parse(a.created_at) + OFFER_TTL).toISOString() : null, handover_deadline: a.handover_deadline || null, handed_at: a.handed_at || null, return: buyerReturn(a) };
     return admin ? { ...o, client: u.name || 'Без имени', phone: phoneFmt(u.phone), kyc: kycDone(u) ? 'Проверен' : 'Не пройден', pin: u.pin || '', score: a.score, employer: a.employer, income: a.income, contact: a.contact } : o;
   };
   const instOut = (i) => {
     const a = db.apps.find((x) => x.id === i.application_id), un = i.status === 'returned' ? [] : i.payments.filter((p) => !p.paid), nx = un[0];
-    const p = db.products.find((x) => x.id === a.product_id);
+    const p = db.products.find((x) => x.id === a.product_id), fine = (x) => (x.paid ? x.penalty || 0 : un.includes(x) ? owed(x) - x.amount : 0);
     return { id: i.id, number: a.number, device: a.device, color: a.color, product: pubProduct(p), price: a.price, down_amount: a.down_amount, financed: a.total - a.down_amount, total: a.total, monthly: a.monthly, months_total: i.payments.length, months_paid: i.payments.filter((p) => p.paid).length,
-      next_date: nx ? nx.due_date : null, next_amount: nx ? nx.amount : 0, remaining: un.reduce((s, p) => s + p.amount, 0), auto_pay: i.auto_pay,
-      status: { closed: 'Погашена', returned: 'Возврат' }[i.status] || 'Активна', schedule: i.payments.map((p) => ({ number: p.number, due_date: p.due_date, amount: p.amount, paid: p.paid })) };
+      next_date: nx ? nx.due_date : null, next_amount: nx ? owed(nx) : 0, next_penalty: nx ? fine(nx) : 0, remaining: un.reduce((s, p) => s + p.amount, 0), penalty: un.reduce((s, p) => s + fine(p), 0), auto_pay: i.auto_pay,
+      status: { closed: 'Погашена', returned: 'Возврат' }[i.status] || 'Активна', schedule: i.payments.map((p) => ({ number: p.number, due_date: p.due_date, amount: p.amount, paid: p.paid, penalty: fine(p) })) };
   };
 
   /* ---------- уведомления и напоминания (зеркало backend/app/notify.py) ---------- */
@@ -88,6 +90,9 @@ const Mock = (() => {
   const isoAdd = (iso, d) => { const [y, m, dd] = iso.split('-').map(Number); return iso2(new Date(Date.UTC(y, m - 1, dd + d))); };
   const iso2 = (d) => d.toISOString().slice(0, 10);
   const todayIso = () => iso(new Date());
+  /* неустойка по договору: 0,1% в день от просроченного платежа, но не больше 10% */
+  const penalty = (amount, due, today) => { const d = diffDays(today, due); return d <= 0 ? 0 : Math.min(Math.floor((amount * d + 500) / 1000), Math.floor((amount * 10 + 50) / 100)); };
+  const owed = (p, today = todayIso()) => p.amount + penalty(p.amount, p.due_date, today);
   const PAY_KINDS = ['reminder', 'due', 'autopay', 'autopay_fail', 'overdue'];
   function notify(u, kind, title, body, instId = null, key = null) {
     if (!db.notifs) db.notifs = [];
@@ -104,23 +109,27 @@ const Mock = (() => {
     for (const [p, i] of rows) {
       if (p.paid) continue;
       const u = db.users.find((x) => x.id === i.user_id), s = nsOf(u), a = db.apps.find((x) => x.id === i.application_id);
-      const days = diffDays(p.due_date, today), head = `${money(p.amount)} по договору ${a.number}`;
+      const days = diffDays(p.due_date, today), due = owed(p, today), head = `${money(due)} по договору ${a.number}`;
       if (days > 0) {
         if (s.days.includes(days) && notify(u, 'reminder', `Платёж через ${days} ${pluralD(days)}`, `${head} — ${dayLong(p.due_date)}. ${i.auto_pay ? `Спишем автоматически с карты ${u.card}.` : 'Оплатите в приложении до конца дня платежа.'}`, i.id, `rem:${i.id}:${p.number}:${days}`)) st.reminder++;
         continue;
       }
       if (i.auto_pay && allowAutopay) {
-        const card = defaultCard(u), tx = newTx(u, i, card, 'autopay', [p]), reason = declineOf(card);
+        const card = defaultCard(u), reason = declineOf(card);
+        // одна неудачная попытка в день с той же карты, а не при каждом открытии приложения
+        const tried = reason && db.txs.some((t) => t.installment_id === i.id && t.kind === 'autopay' && t.status === 'declined' && t.card_id === (card ? card.id : null) && t.nums.length === 1 && t.nums[0] === p.number && iso(new Date(t.created_at)) === todayIso());
+        const tx = tried ? {} : newTx(u, i, card, 'autopay', [p], today);
         if (!reason) {
-          settle(u, i, tx, [p]); const left = leftOf(i);
-          if (s.autopay && notify(u, 'autopay', 'Автосписание выполнено', `Списано ${money(p.amount)} с карты ${cardLabel(card)} · договор ${a.number}. ` + (left ? `Осталось ${money(left)}.` : 'Рассрочка полностью погашена!'), i.id, `auto:${i.id}:${p.number}`)) st.autopay++;
+          settle(u, i, tx, [p], today); const left = leftOf(i);
+          if (s.autopay && notify(u, 'autopay', 'Автосписание выполнено', `Списано ${money(due)} с карты ${cardLabel(card)} · договор ${a.number}. ` + (left ? `Осталось ${money(left)}.` : 'Рассрочка полностью погашена!'), i.id, `auto:${i.id}:${p.number}`)) st.autopay++;
           continue;
         }
         tx.status = 'declined'; tx.reason = reason;
-        if (notify(u, 'autopay_fail', 'Автосписание не прошло', `Не удалось списать ${money(p.amount)} с карты ${cardLabel(card)}: ${reason}. Оплатите в приложении или привяжите другую карту.`, i.id, `autofail:${i.id}:${p.number}`)) st.autopay_fail++;
+        if (notify(u, 'autopay_fail', 'Автосписание не прошло', `Не удалось списать ${money(due)} с карты ${cardLabel(card)}: ${reason}. Оплатите в приложении или привяжите другую карту.`, i.id, `autofail:${i.id}:${p.number}`)) st.autopay_fail++;
       }
       if (days === 0) { if (s.days.includes(0) && notify(u, 'due', 'Сегодня день платежа', `${head}. Оплатите в приложении до 23:59, чтобы не было просрочки.`, i.id, `due:${i.id}:${p.number}`)) st.due++; continue; }
-      for (const step of [1, 3, 7]) if (-days >= step && notify(u, 'overdue', `Платёж просрочен на ${step} ${pluralD(step)}`, `${head} (срок был ${dayLong(p.due_date)}). Оплатите сейчас — неустойка 0,1% за каждый день просрочки.`, i.id, `over:${i.id}:${p.number}:${step}`)) st.overdue++;
+      const step = [7, 3, 1].find((n) => -days >= n); // одно сообщение с настоящим числом дней
+      if (step && notify(u, 'overdue', `Платёж просрочен на ${-days} ${pluralD(-days)}`, `${head} (срок был ${dayLong(p.due_date)}). В сумме неустойка ${money(due - p.amount)}: 0,1% в день, но не больше 10% платежа.`, i.id, `over:${i.id}:${p.number}:${step}`)) st.overdue++;
     }
     save(); return st;
   }
@@ -163,16 +172,17 @@ const Mock = (() => {
   const declineOf = (c) => { if (!c) return 'Карта не привязана'; const t = new Date(); if (c.yy < t.getFullYear() || (c.yy === t.getFullYear() && c.mm < t.getMonth() + 1)) return 'Срок действия карты истёк'; return DECLINES[c.last4] || null; };
   const txNumber = (tx) => { const d = new Date(tx.created_at); return `${String(d.getFullYear() % 100).padStart(2, '0')}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(tx.id).padStart(6, '0')}`; };
   const txOut = (tx) => { const i = db.insts.find((x) => x.id === tx.installment_id), a = db.apps.find((x) => x.id === i.application_id), c = db.cards.find((x) => x.id === tx.card_id);
-    return { id: tx.id, number: txNumber(tx), kind: tx.kind, status: tx.status, reason: tx.reason || '', amount: tx.amount, created_at: tx.created_at, card: c ? cardOut(c) : null, contract: a.number, device: a.device, installment_id: i.id, payments: tx.nums, months_total: i.payments.length }; };
-  const newTx = (u, i, card, kind, pays) => { const tx = { id: nextId(db.txs), user_id: u.id, installment_id: i.id, card_id: card ? card.id : null, kind, status: 'pending', amount: pays.reduce((s, p) => s + p.amount, 0), nums: pays.map((p) => p.number), reason: '', created_at: new Date().toISOString() }; db.txs.push(tx); return tx; };
-  function settle(u, i, tx, pays) {
-    const at = new Date().toISOString(); pays.forEach((p) => { p.paid = true; p.paid_at = at; }); tx.status = 'success';
+    return { id: tx.id, number: txNumber(tx), kind: tx.kind, status: tx.status, reason: tx.reason || '', amount: tx.amount, penalty: Math.max(0, tx.amount - i.payments.filter((p) => tx.nums.includes(p.number)).reduce((s, p) => s + p.amount, 0)), created_at: tx.created_at, card: c ? cardOut(c) : null, contract: a.number, device: a.device, installment_id: i.id, payments: tx.nums, months_total: i.payments.length }; };
+  const newTx = (u, i, card, kind, pays, today) => { const tx = { id: nextId(db.txs), user_id: u.id, installment_id: i.id, card_id: card ? card.id : null, kind, status: 'pending', amount: pays.reduce((s, p) => s + owed(p, today), 0), nums: pays.map((p) => p.number), reason: '', created_at: new Date().toISOString() }; db.txs.push(tx); return tx; };
+  function settle(u, i, tx, pays, today = iso(new Date(tx.created_at))) {
+    const at = new Date().toISOString(); pays.forEach((p) => { p.paid = true; p.paid_at = at; p.penalty = owed(p, today) - p.amount; });
+    const fine = pays.reduce((s, p) => s + p.penalty, 0); tx.status = 'success';
     if (i.payments.every((p) => p.paid)) i.status = 'closed';
     if (tx.kind === 'autopay') return;
     const a = db.apps.find((x) => x.id === i.application_id), card = cardLabel(db.cards.find((x) => x.id === tx.card_id));
-    if (i.status === 'closed') notify(u, 'closed', pays.length > 1 ? 'Рассрочка погашена досрочно' : 'Рассрочка полностью погашена', `Оплачено ${money(tx.amount)} с карты ${card}. Договор ${a.number} закрыт без комиссий и штрафов.`, i.id);
+    if (i.status === 'closed') notify(u, 'closed', pays.length > 1 ? 'Рассрочка погашена досрочно' : 'Рассрочка полностью погашена', `Оплачено ${money(tx.amount)} с карты ${card}. Договор ${a.number} закрыт${fine ? `, в сумме неустойка ${money(fine)}` : ' без комиссий и штрафов'}.`, i.id);
     else { const nn = i.payments.find((p) => !p.paid), n = pays.length, what = n > 1 ? `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'платёж' : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? 'платежа' : 'платежей'}` : 'Платёж';
-      notify(u, 'paid', 'Платёж принят', `${what} на ${money(tx.amount)} с карты ${card} · договор ${a.number}. Следующий — ${money(nn.amount)} ${dayLong(nn.due_date)}. Осталось ${money(leftOf(i))}.`, i.id); }
+      notify(u, 'paid', 'Платёж принят', `${what} на ${money(tx.amount)} с карты ${card} · договор ${a.number}. Следующий — ${money(owed(nn))} ${dayLong(nn.due_date)}. Осталось ${money(leftOf(i))}.`, i.id); }
   }
   /* ---------- продавцы и демо-история (зеркало backend/app/history.py) ---------- */
   const onSale = (p) => { if (!p.active || p.deleted) return false; const s = p.seller_id && db.sellers.find((x) => x.id === p.seller_id); return !s || s.status === 'active'; };
@@ -337,11 +347,12 @@ const Mock = (() => {
         items: [...mine.filter((a) => a.payout_id === p.id).map(item), ...(db.returns || []).filter((r) => r.deducted_payout_id === p.id).map(minus)] })) };
   }
   function sellerApi(u, method, path, body) {
+    if (u.blocked) throw err(403, BLOCKED);
     if (!u.seller_id || !PERMS[u.seller_role]) throw err(403, 'Только для продавцов — партнёров Bereke');
     const s = db.sellers.find((x) => x.id === u.seller_id), b = body || {}; let m;
     const need = (p) => { if (!PERMS[u.seller_role].includes(p)) throw err(403, 'Недостаточно прав — обратитесь к владельцу магазина'); };
     const own = (id) => { const p = db.products.find((x) => x.id === id && x.seller_id === s.id && !x.deleted); if (!p) throw err(404, 'Товар не найден'); return p; };
-    const out = (p) => ({ ...p, colors: colorsOf(p), description: p.description || '', photos: p.photos || [], stocks: p.stocks || [], sold: db.apps.filter((a) => a.product_id === p.id && a.status === 'signed').length });
+    const out = (p) => ({ ...p, colors: colorsOf(p), description: p.description || '', photos: p.photos || [], monthly_from: monthlyFrom(p), stocks: p.stocks || [], sold: db.apps.filter((a) => a.product_id === p.id && a.status === 'signed').length });
     const meS = () => ({ name: s.name, legal_name: s.legal_name, address: s.address, hours: s.hours || '', status: s.status, applied: !!s.applied_at, contact: staffName(u), phone: phoneFmt(u.phone), role: u.seller_role, perms: PERMS[u.seller_role],
       ...(u.seller_role === 'owner' ? { inn: s.inn, kind: s.kind || '', head: s.head || '', bank: s.bank, account_mask: maskAcc(s.account) } : {}) });
     if (method === 'GET' && path === '/seller/me') { if (s.status === 'pending' && s.applied_at && Date.now() - Date.parse(s.applied_at) > 8000) s.status = 'active'; return meS(); }
@@ -421,12 +432,14 @@ const Mock = (() => {
     ['sanarip', 'Санарип Финанс', 'МФК', '#2F8F3A', { 3: 1, 6: 3, 12: 9, 24: 20 }, 300000, 0.50, true, false, 6, 15], ['sarychelek', 'Сары-Челек Финанс', 'МФК', '#0E9F8A', { 3: 2, 6: 4, 12: 10, 24: 22 }, 250000, 0.50, false, false, 3, 12],
     ['kutman', 'Кутман Кредит', 'МКК', '#E07A1F', { 3: 3, 6: 7, 12: 14, 24: 28 }, 150000, 0.60, false, true, 0, 8], ['yrys', 'Ырыс Микрокредит', 'МКК', '#C2405A', { 3: 4, 6: 8, 12: 15, 24: 30 }, 120000, 0.60, false, true, 0, 10]];
   const lenderInfo = (code) => { const x = LENDERS.find((l) => l[0] === code); return x ? { code: x[0], name: x[1], type: x[2], color: x[3] } : null; };
+  const bestTerms = (amount, months) => { const ps = LENDERS.filter((l) => amount <= l[5]).map((l) => l[4][months]); if (!ps.length) return null; const total = pyRound(amount * (1 + Math.min(...ps) / 100)); return { monthly: pyRound(total / months), overpayment: total - amount }; };
+  const monthlyFrom = (p) => (bestTerms(p.price, 12) || { monthly: 0 }).monthly;
   const pyRound = (x) => { const f = Math.floor(x), d = x - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1; };
-  function lenderOffers(pin, tk, price, down, months) {
+  function lenderOffers(pin, tk, price, down, months, load = 0) {
     const amount = price - down, out = LENDERS.map(([code, name, type, color, markup, maxSum, maxRatio, needHist, takeBad, minEmp, rnd]) => {
       const pct = markup[months], total = pyRound(amount * (1 + pct / 100)), monthly = pyRound(total / months);
       const reason = amount > maxSum ? `Сумма больше лимита организации (${String(maxSum).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} сом)` : tk.credit === 'bad' && !takeBad ? 'Просрочки в кредитной истории'
-        : tk.credit === 'none' && needHist ? 'Нужна кредитная история' : monthly / Math.max(1, tk.income) > maxRatio ? 'Высокая нагрузка относительно дохода'
+        : tk.credit === 'none' && needHist ? 'Нужна кредитная история' : (monthly + load) / Math.max(1, tk.income) > maxRatio ? 'Высокая нагрузка относительно дохода'
         : tk.employed_months < minEmp ? `Стаж на текущей работе меньше ${minEmp} мес.` : hstr(pin + code + price) % 100 < rnd ? 'Не прошла внутренняя проверка организации' : '';
       return { code, name, type, color, status: reason ? 'declined' : 'approved', reason, months, markup_pct: pct, monthly: reason ? 0 : monthly, overpayment: reason ? 0 : total - amount, total: reason ? 0 : total + down };
     });
@@ -460,11 +473,23 @@ const Mock = (() => {
     if (String(b.address || '').trim().length < 5) throw err(422, 'Укажите адрес проживания: улица, дом, квартира');
     return { name, pin: b.pin, passport, city: b.city, address: b.address.trim() };
   }
-  const sellerCard = (id) => { const s = db.sellers.find((x) => x.id === id); return s ? { id: s.id, name: s.name, legal_name: s.legal_name, address: s.address, inn: s.inn, hours: s.hours || '' } : null; };
+  const sellerCard = (id) => { const s = db.sellers.find((x) => x.id === id); return s ? { id: s.id, name: s.name, legal_name: s.legal_name, address: s.address, inn: s.inn, hours: s.hours || '', active: s.status === 'active' } : null; };
+  const checkShop = (a) => { const s = db.sellers.find((x) => x.id === a.seller_id); if (s && s.status !== 'active') throw err(403, 'Магазин временно приостановлен. Не вносите взнос: от покупки можно отказаться бесплатно'); };
+  const canBuy = (u) => { if (u.blocked) throw err(403, BUY_BLOCKED); };
+  /* что покупатель уже взял: активные рассрочки и подписанные, но не выданные договоры */
+  function checkLimit(u, amount) {
+    const act = db.insts.filter((i) => i.user_id === u.id && i.status === 'active'), wait = db.apps.filter((a) => a.user_id === u.id && a.status === 'awaiting');
+    const free = Math.max(0, u.credit_limit - Math.round(act.reduce((s, i) => s + leftOf(i), 0) + wait.reduce((s, a) => s + a.total - a.down_amount, 0)));
+    if (amount > free) throw err(400, `Нужно ${money(amount)}, а доступный лимит — ${money(free)}. ${free ? 'Увеличьте первый взнос или выберите товар дешевле' : 'Лимит освободится, когда погасите действующую рассрочку'}`);
+    return act.reduce((s, i) => s + db.apps.find((a) => a.id === i.application_id).monthly, 0) + wait.reduce((s, a) => s + a.monthly, 0);
+  }
   /* ---------- выдача товара по QR (зеркало backend/app/handover.py) ---------- */
-  const QR_TTL = 180e3, WINDOW = 72 * 3600e3, QR_PREFIX = 'BRK1:';
+  const QR_TTL = 180e3, ACT_TTL = 15 * 60e3, WINDOW = 72 * 3600e3, QR_PREFIX = 'BRK1:';
   function expireAwaiting() {
     const now = Date.now();
+    db.apps.filter((a) => ['offers', 'approved'].includes(a.status) && !a.demo && Date.parse(a.created_at) + OFFER_TTL < now).forEach((a) => {
+      a.status = 'canceled'; notify(db.users.find((x) => x.id === a.user_id), 'status', 'Ответы банков истекли', `Заявка ${a.number} на ${a.device} закрыта: предложения действуют 3 дня. Долга нет, можно отправить новую заявку.`);
+    });
     db.apps.filter((a) => a.status === 'awaiting' && Date.parse(a.handover_deadline) < now).forEach((a) => {
       a.status = 'canceled'; release(a); const cu = db.users.find((x) => x.id === a.user_id);
       notify(cu, 'status', `Договор ${a.number} отменён`, `Товар ${a.device} не был выдан в течение 72 часов. Рассрочка не начиналась, платить ничего не нужно.`);
@@ -493,7 +518,7 @@ const Mock = (() => {
       a.status = 'canceled'; release(a); return appOut(a);
     }
     if (method === 'POST' && path === '/handover/scan') {
-      expireAwaiting(); let h = null;
+      canBuy(u); expireAwaiting(); let h = null;
       if (body.payload) { const p = String(body.payload).trim(); if (!p.startsWith(QR_PREFIX)) throw err(400, 'Это не QR выдачи товара Bereke'); h = db.handovers.find((x) => x.token === p.slice(QR_PREFIX.length)); }
       else if (/^\d{6}$/.test(String(body.code || '').trim())) { const mine = db.apps.filter((a) => a.user_id === u.id && a.status === 'awaiting').map((a) => a.id); h = [...db.handovers].reverse().find((x) => x.code === String(body.code).trim() && mine.includes(x.application_id) && ['pending', 'scanned'].includes(x.status)); }
       if (!h) throw err(404, 'Код не найден. Попросите продавца показать QR заново');
@@ -502,7 +527,9 @@ const Mock = (() => {
       if (a.status !== 'awaiting') throw err(400, 'Товар по этому договору уже выдан или договор отменён');
       if (h.status === 'confirmed') throw err(400, 'Товар уже выдан');
       if (Date.parse(h.expires_at) < Date.now() || h.status === 'expired') { h.status = 'expired'; throw err(400, 'QR-код устарел — попросите продавца показать новый'); }
-      h.status = 'scanned'; h.scanned_at = new Date().toISOString(); h.act_text = actText(a, h);
+      checkShop(a);
+      if (h.status === 'pending') Object.assign(h, { status: 'scanned', scanned_at: new Date().toISOString(), expires_at: new Date(Date.now() + ACT_TTL).toISOString() }); // повторный скан срок не продлевает
+      h.act_text = actText(a, h);
       const code = String(Math.floor(1000 + Math.random() * 9000)); db.otp[u.phone + ':act' + h.id] = code;
       return { handover_id: h.id, application: appOut(a), imei: h.imei, is_imei: db.products.find((x) => x.id === a.product_id).category === 'phones', photo: !!h.photo, act_text: h.act_text, expires_at: h.expires_at, phone: phoneFmt(u.phone), dev_code: code };
     }
@@ -510,7 +537,10 @@ const Mock = (() => {
       const h = db.handovers.find((x) => x.id === +m[1]); if (!h) throw err(404, 'Выдача не найдена');
       const a = db.apps.find((x) => x.id === h.application_id);
       if (a.user_id !== u.id) throw err(403, 'Этот акт оформлен на другого покупателя');
-      if (h.status !== 'scanned' || a.status !== 'awaiting') throw err(400, 'Сначала отсканируйте QR продавца');
+      canBuy(u); if (a.status !== 'awaiting') throw err(400, 'Товар по этому договору уже выдан или договор отменён');
+      checkShop(a);
+      if (h.status === 'expired' || Date.parse(h.expires_at) < Date.now()) throw err(400, 'Время на подпись акта вышло. Попросите продавца показать новый QR');
+      if (h.status !== 'scanned') throw err(400, 'Сначала отсканируйте QR продавца');
       if (!body.agree) throw err(422, 'Подтвердите, что товар получен и проверен');
       if (db.otp[u.phone + ':act' + h.id] !== String(body.code).trim()) throw err(400, 'Неверный код');
       delete db.otp[u.phone + ':act' + h.id];
@@ -532,6 +562,7 @@ const Mock = (() => {
       lender: (lenderInfo(a.lender) || {}).name || '', status: a.status, created_at: a.created_at, deadline: a.handover_deadline || null, handed_at: a.handed_at || null, handed_by: a.handed_by || '', imei: serialOf(a),
       return: r && { id: r.id, kind: r.kind, reason: r.reason, note: r.note, status: r.status, down: r.down, paid: r.paid, staff: r.staff_name, at: r.confirmed_at || r.created_at } }; };
   /* ---------- возвраты и обмены (зеркало backend/app/returns.py) ---------- */
+  const NO_RETURN = ['jewelry', 'gold', 'phones', 'laptops', 'tablets', 'tv', 'audio', 'watches', 'appliances', 'gaming'];
   const REASONS = { defect: 'Брак или неисправность', unsuitable: 'Не подошёл', other: 'Другая причина' };
   function returnText(a, r) {
     const cu = db.users.find((x) => x.id === a.user_id), s = db.sellers.find((x) => x.id === a.seller_id);
@@ -546,6 +577,7 @@ const Mock = (() => {
     if (!db.returns) db.returns = [];
     if (db.returns.some((r) => r.application_id === a.id && r.status === 'pending')) throw err(400, 'По этому заказу уже ждём подтверждения покупателя');
     if (!['return', 'exchange'].includes(b.kind) || !REASONS[b.reason]) throw err(422, 'Выберите, что оформить, и причину');
+    if (b.reason === 'unsuitable' && NO_RETURN.includes(prodOf(a).category)) throw err(400, 'Исправный товар этой категории по закону не возвращают и не меняют');
     const days = b.reason === 'unsuitable' ? 14 : 365, note = String(b.note || '').trim().slice(0, 300);
     if (Date.now() - Date.parse(a.handed_at) > days * 864e5) throw err(400, `Срок для этой причины — ${days} дней с выдачи, он прошёл`);
     if (b.reason === 'other' && note.length < 5) throw err(422, 'Опишите причину');
@@ -592,6 +624,7 @@ const Mock = (() => {
       const a = db.apps.find((x) => x.id === +m[1] && x.seller_id === s.id); if (!a) throw err(404, 'Заказ не найден');
       if (a.status !== 'awaiting') throw err(400, 'Заказ уже выдан или отменён');
       if (a.user_id === u.id) throw err(403, 'Нельзя выдать товар самому себе — попросите другого сотрудника магазина');
+      if (s.status !== 'active') throw err(403, 'Магазин приостановлен, выдавать товар нельзя. Свяжитесь с менеджером: +996 312 000 000');
       const imei = checkSerial(prodOf(a).category, body.imei);
       db.handovers.filter((x) => x.application_id === a.id && ['pending', 'scanned'].includes(x.status)).forEach((x) => (x.status = 'expired'));
       const busy = new Set(db.handovers.filter((x) => ['pending', 'scanned'].includes(x.status)).map((x) => x.code)); let code;
@@ -604,7 +637,7 @@ const Mock = (() => {
       const h = db.handovers.find((x) => x.id === +m[1] && x.seller_id === s.id); if (!h) throw err(404, 'Выдача не найдена');
       if (['pending', 'scanned'].includes(h.status) && Date.parse(h.expires_at) < Date.now()) h.status = 'expired';
       if (m[2]) { h.photo = true; return { id: h.id, photo: true }; }
-      return { id: h.id, status: h.status, imei: h.imei, photo: !!h.photo };
+      return { id: h.id, status: h.status, imei: h.imei, photo: !!h.photo, left: Math.max(0, Math.round((Date.parse(h.expires_at) - Date.now()) / 1000)) };
     }
     return null;
   }
@@ -622,7 +655,6 @@ const Mock = (() => {
         throw err(401, 'Неверный номер телефона или пароль');
       }
       u.failed = 0; u.lockedUntil = 0;
-      if (u.blocked) throw err(403, BLOCKED);
       return ok(session(u));
     }
     if (method === 'POST' && (m = path.match(/^\/auth\/(register|reset)\/start$/))) {
@@ -648,7 +680,7 @@ const Mock = (() => {
       if (db.otp[ph + ':' + m[1]] !== String(body.code).trim()) throw err(400, 'Код недействителен или истёк, запросите новый');
       delete db.otp[ph + ':' + m[1]];
       if (!u) u = newUser(ph);
-      if (data) Object.assign(u, data, { contacts, role: 'client' });
+      if (data) Object.assign(u, data, { contacts, role: 'client', credit_limit: u.credit_limit || 150000 }); // у сотрудника магазина лимита не было
       u.pw = await pwHash(ph, body.password); u.failed = 0; u.lockedUntil = 0;
       if (m[1] === 'register') return ok({ registered: true, phone: phoneFmt(ph) });
       if (m[1] === 'reset') Object.keys(db.sessions).forEach((t) => { if (db.sessions[t] === u.id) delete db.sessions[t]; });
@@ -660,7 +692,6 @@ const Mock = (() => {
       const ph = normPhone(body.phone);
       if (db.otp[ph + ':login'] !== String(body.code).trim()) throw err(400, 'Неверный код');
       let u = db.users.find((x) => x.phone === ph);
-      if (u && u.blocked) throw err(403, BLOCKED);
       if (!u) throw err(404, 'Аккаунт с этим номером не найден — зарегистрируйтесь');
       const t = Math.random().toString(16).slice(2) + Date.now().toString(16); db.sessions[t] = u.id;
       return ok({ token: t, user: meOut(u) });
@@ -670,16 +701,18 @@ const Mock = (() => {
     if (method === 'POST' && path === '/calc') {
       const p = db.products.find((x) => x.id === body.product_id);
       if (!p || p.deleted || !p.active || !p.storages.includes(body.storage)) throw err(404, 'Товар не найден');
-      return calc(variantPrice(p, body.storage), body.months, body.down_pct);
+      const c = calc(variantPrice(p, body.storage), body.months, body.down_pct), t = bestTerms(c.price - c.down_amount, c.months) || { monthly: 0, overpayment: 0 };
+      return { ...c, ...t, total: c.price + t.overpayment };
     }
     if (method === 'POST' && path.startsWith('/seller/register')) return ok(shopRegisterApi(path, body || {}));
     const u = db.users.find((x) => x.id === db.sessions[token]);
     if (!u) throw err(401, 'Требуется авторизация');
-    if (u.blocked) throw err(403, BLOCKED);
     if (path === '/me') {
       if (method === 'PATCH') {
+        const diff = ['name', 'pin', 'passport'].filter((k) => body[k] != null && String(body[k]).trim().toUpperCase() !== String(u[k] || '').toUpperCase());
+        if ((diff.length && u.kyc_verified) || (diff.includes('pin') && u.tunduk)) throw err(400, 'ФИО, ПИН и документ подтверждены идентификацией — для изменения обратитесь в поддержку');
         if (body.name != null) { if (body.name.trim().length < 2) throw err(422, 'Укажите ФИО'); u.name = body.name.trim(); }
-        if (body.pin != null) { if (!/^[12]\d{13}$/.test(body.pin)) throw err(422, 'ПИН должен содержать 14 цифр'); if (u.kyc_verified && body.pin !== u.pin) throw err(400, 'ПИН подтверждён идентификацией — для изменения обратитесь в поддержку'); u.pin = body.pin; }
+        if (body.pin != null) { if (!/^[12]\d{13}$/.test(body.pin)) throw err(422, 'ПИН должен содержать 14 цифр'); u.pin = body.pin; }
         if (body.passport != null) { if (!/^(ID|AN|AC)\d{7}$/i.test(body.passport)) throw err(422, 'Номер документа: ID и 7 цифр'); u.passport = body.passport.toUpperCase(); }
         if (body.city != null) { if (!CITIES.includes(body.city)) throw err(422, 'Выберите город'); u.city = body.city; }
         if (body.address != null) { if (body.address.trim().length < 5) throw err(422, 'Укажите адрес проживания'); u.address = body.address.trim(); }
@@ -698,9 +731,10 @@ const Mock = (() => {
     if (method === 'POST' && path === '/kyc/verify') {
       if (!kycDone(u)) throw err(400, 'Загрузите обе стороны ID-карты и селфи');
       if (!u.pin || !u.name) throw err(400, 'Заполните ФИО и ПИН в профиле');
-      u.tunduk = { ...tundukCheck(u.pin, u.city), checked_at: new Date().toISOString() }; u.kyc_verified = true; return ok(meOut(u));
+      u.tunduk = { ...tundukCheck(u.pin, u.city), checked_at: new Date().toISOString() }; u.kyc_verified = true; u.credit_limit = u.credit_limit || 150000; return ok(meOut(u));
     }
     if (method === 'POST' && path === '/applications') {
+      canBuy(u);
       if (!u.kyc_verified || !u.tunduk) throw err(400, 'Сначала пройдите идентификацию в профиле');
       if (!(u.selfieDocAt && Date.now() - u.selfieDocAt < 3600e3)) throw err(400, 'Сделайте селфи с документом для подтверждения заявки');
       const contact = cleanContact(body.contact, u.phone);
@@ -709,7 +743,7 @@ const Mock = (() => {
       if (stockLeft(p, body.storage) === 0) throw err(400, 'Этот вариант закончился — выберите другой');
       const c = calc(variantPrice(p, body.storage), body.months, body.down_pct), seller = db.sellers.find((x) => x.id === p.seller_id);
       const cn = colorsOf(p).map((c) => c.name), color = cn.includes(body.color) ? body.color : cn[0], tk = u.tunduk;
-      const offers = lenderOffers(u.pin, tk, c.price, c.down_amount, c.months), okd = offers.filter((o) => o.status === 'approved'), best = okd.find((o) => o.best);
+      const offers = lenderOffers(u.pin, tk, c.price, c.down_amount, c.months, checkLimit(u, c.price - c.down_amount)), okd = offers.filter((o) => o.status === 'approved'), best = okd.find((o) => o.best);
       const a = { id: nextId(db.apps), seller_id: seller ? seller.id : null, commission_pct: seller ? seller.commission_pct : 0, demo: false, number: `BR-${4901 + db.apps.length}-${String(new Date().getFullYear() % 100).padStart(2, '0')}`, user_id: u.id, product_id: p.id, price: c.price, color, device: `${p.name} ${body.storage}`, storage: body.storage,
         months: c.months, down_pct: c.down_pct, down_amount: c.down_amount, monthly: best ? best.monthly : c.monthly, overpayment: best ? best.overpayment : 0, total: best ? best.total : c.total,
         employer: tk.employer, income: tk.income, contact: `${contact.name} (${contact.relation.toLowerCase()}), ${phoneFmt(contact.phone)}`, contact_info: contact, offers, lender: null,
@@ -718,8 +752,11 @@ const Mock = (() => {
       if (okd.length) notify(u, 'status', `Одобрили ${okd.length} из ${offers.length}`, `Заявка ${a.number} на ${a.device}: выберите банк или МКК с удобными условиями.`);
       return ok(appOut(a));
     }
+    const staleOffer = 'Заявка отменена или ответы банков истекли — отправьте новую';
     if (method === 'POST' && (m = path.match(/^\/applications\/(\d+)\/choose$/))) {
+      canBuy(u); expireAwaiting();
       const a = db.apps.find((x) => x.id === +m[1] && x.user_id === u.id); if (!a) throw err(404, 'Заявка не найдена');
+      if (a.status === 'canceled') throw err(400, staleOffer);
       if (!['offers', 'approved'].includes(a.status)) throw err(400, 'Заявка уже оформлена или закрыта');
       const o = (a.offers || []).find((x) => x.code === body.lender && x.status === 'approved'); if (!o) throw err(400, 'Эта организация не одобрила заявку');
       Object.assign(a, { lender: o.code, status: 'approved', monthly: o.monthly, overpayment: o.overpayment, total: o.total });
@@ -731,7 +768,10 @@ const Mock = (() => {
     if (method === 'POST' && (m = path.match(/^\/applications\/(\d+)\/(sign-code|sign)$/))) {
       const a = db.apps.find((x) => x.id === +m[1] && x.user_id === u.id);
       if (!a) throw err(404, 'Заявка не найдена');
+      canBuy(u); expireAwaiting();
+      if (a.status === 'canceled') throw err(400, staleOffer);
       if (a.status !== 'approved') throw err(400, 'Заявка не одобрена или уже подписана');
+      checkShop(a); checkLimit(u, a.price - a.down_amount);
       if (m[2] === 'sign-code') { db.otp[u.phone + ':sign' + a.id] = '7319'; return ok({ sent: true, dev_code: '7319' }); }
       if (db.otp[u.phone + ':sign' + a.id] !== String(body.code).trim()) throw err(400, 'Неверный код');
       if (stockLeft(prodOf(a), a.storage) === 0) throw err(400, 'Товар закончился, пока вы оформляли заявку. Долга нет — выберите другой вариант');

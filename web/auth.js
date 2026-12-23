@@ -58,8 +58,8 @@ const ONB = [
     <div class="it" style="right:8%;bottom:12%;width:34px;height:34px;border-radius:50%;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;animation-delay:.3s">${I('check', 18, 3)}</div>
     <div class="mini-sched it" style="left:6%;bottom:16%;animation-delay:.2s">${I('shield', 16, 2)}Личность подтверждена</div>` },
   { t: 'Банки соревнуются<br>за вашу заявку', p: 'Одна заявка — ответы нескольких банков и МКК. Выберите условия сами, досрочно — без штрафов.', art: () => `<div class="blob"></div>
-    <div class="it zero-badge">0%<small>переплата</small></div>
-    <div class="mini-sched it" style="left:2%;top:18%;animation-delay:.1s"><span class="badge badge-green">${I('check', 11, 3)}Оплачено</span>15 января · 6 658 сом</div>
+    <div class="it zero-badge">6<small>ответов на заявку</small></div>
+    <div class="mini-sched it" style="left:2%;top:18%;animation-delay:.1s"><span class="badge badge-green">${I('check', 11, 3)}Оплачено</span>15 января · 6 991 сом</div>
     <div class="mini-sched it" style="right:0;top:70%;animation-delay:.18s"><span class="badge badge-solid">Ближайший</span>15 февраля</div>
     <div class="mini-sched it" style="left:0;bottom:2%;animation-delay:.26s">${I('calendar', 15, 2)}Досрочно — без штрафов</div>` },
 ];
@@ -408,7 +408,7 @@ function changePassword() {
 
 /* ---------- о приложении ---------- */
 function openAbout() {
-  $('aboutBody').innerHTML = `<div class="about-head">${Brand.logo(34)}<div class="subtitle" style="margin-top:8px">Версия 0.4.0 · рассрочка без переплат</div></div>
+  $('aboutBody').innerHTML = `<div class="about-head">${Brand.logo(34)}<div class="subtitle" style="margin-top:8px">Версия 0.5.0 · одна заявка — ответы банков</div></div>
     <div class="list"><button class="li" onclick="closeSheet('aboutSheet');setTimeout(replaySplash,250)">${I('refresh', 20, 1.7)}<span class="grow t">Показать заставку</span></button>
       <button class="li" onclick="closeSheet('aboutSheet');authGo('onboarding',{onb:0})">${I('info', 20, 1.7)}<span class="grow t">Показать приветствие</span></button>
       <button class="li" onclick="openTerms()">${I('doc', 20, 1.7)}<span class="grow t">Правила сервиса</span></button>

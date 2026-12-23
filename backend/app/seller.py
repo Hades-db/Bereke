@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session as DB
 from . import images, services
 from . import tunduk as T
 from .db import get_db
-from .main import (current_user, product_out, ProductIn, PhoneIn, CATEGORY_IDS, CITIES, DEV_MODE, MEDIA_DIR, UPLOAD_DIR,
+from .main import (current_user, BLOCKED_MSG, product_out, ProductIn, PhoneIn, CATEGORY_IDS, CITIES, DEV_MODE, MEDIA_DIR, UPLOAD_DIR,
                    check_otp, create_otp, find_user, fmt_phone, new_session, norm_phone)
 from .models import utcnow, User, Seller, Payout, Product, Application, Otp, ReturnRequest
 
@@ -28,6 +28,8 @@ DEFAULT_COMMISSION = 5.0
 
 
 def seller_user(user: User = Depends(current_user)) -> User:
+    if user.blocked:
+        raise HTTPException(403, BLOCKED_MSG)
     if not user.seller_id or user.seller_role not in PERMS:
         raise HTTPException(403, "Только для продавцов — партнёров Bereke")
     return user

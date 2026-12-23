@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DB
 
 from .models import Notification, Installment, Payment, User, utcnow
+from .services import penalty
 
 log = logging.getLogger("bereke.notify")
 
@@ -53,6 +54,11 @@ def notify(db: DB, user: User, kind: str, title: str, body: str, inst_id: int | 
     return n
 
 
+def owed(p: Payment, today: date | None = None) -> int:
+    """Сколько нужно внести по платежу: сумма по графику и неустойка, если он просрочен."""
+    return p.amount + penalty(p.amount, p.due_date, today or date.today())
+
+
 def remaining(inst: Installment) -> int:
     return sum(p.amount for p in inst.payments if not p.paid_at)
 
@@ -71,7 +77,8 @@ def generate_reminders(db: DB, today: date | None = None, user_id: int | None = 
         user = db.get(User, inst.user_id)
         s, a = settings_of(user), inst.application
         days = (pay.due_date - today).days
-        head = f"{money(pay.amount)} по договору {a.number}"
+        due, fine = owed(pay, today), owed(pay, today) - pay.amount
+        head = f"{money(due)} по договору {a.number}"
         if days > 0:
             if days in s["days"]:
                 how = f"Спишем автоматически с карты {user.card}." if inst.auto_pay else "Оплатите в приложении до конца дня платежа."
@@ -81,17 +88,17 @@ def generate_reminders(db: DB, today: date | None = None, user_id: int | None = 
             continue
         if inst.auto_pay and allow_autopay:
             from .payments import autopay_charge, label  # продакшен: рекуррентное списание по токену через эквайринг
-            ok, card, reason = autopay_charge(db, user, inst, pay)
+            ok, card, reason = autopay_charge(db, user, inst, pay, today)
             if ok:
                 left = remaining(inst)
                 if s["autopay"] and notify(db, user, "autopay", "Автосписание выполнено",
-                                           f"Списано {money(pay.amount)} с карты {label(card)} · договор {a.number}. "
+                                           f"Списано {money(due)} с карты {label(card)} · договор {a.number}. "
                                            + (f"Осталось {money(left)}." if left else "Рассрочка полностью погашена!"),
                                            inst.id, f"auto:{pay.id}"):
                     stats["autopay"] += 1
                 continue
             if notify(db, user, "autopay_fail", "Автосписание не прошло",
-                      f"Не удалось списать {money(pay.amount)} с карты {label(card)}: {reason}. Оплатите в приложении или привяжите другую карту.",
+                      f"Не удалось списать {money(due)} с карты {label(card)}: {reason}. Оплатите в приложении или привяжите другую карту.",
                       inst.id, f"autofail:{pay.id}"):
                 stats["autopay_fail"] = stats.get("autopay_fail", 0) + 1
         if days == 0:
@@ -100,11 +107,11 @@ def generate_reminders(db: DB, today: date | None = None, user_id: int | None = 
                 stats["due"] += 1
             continue
         late = -days
-        for step in OVERDUE_STEPS:
-            if late >= step and notify(db, user, "overdue", f"Платёж просрочен на {step} {plural_days(step)}",
-                                       f"{head} (срок был {day_long(pay.due_date)}). Оплатите сейчас — неустойка 0,1% за каждый день просрочки.",
-                                       inst.id, f"over:{pay.id}:{step}"):
-                stats["overdue"] += 1
+        step = max((n for n in OVERDUE_STEPS if late >= n), default=None)  # одно сообщение с настоящим числом дней
+        if step and notify(db, user, "overdue", f"Платёж просрочен на {late} {plural_days(late)}",
+                           f"{head} (срок был {day_long(pay.due_date)}). В сумме неустойка {money(fine)}: 0,1% в день, но не больше 10% платежа.",
+                           inst.id, f"over:{pay.id}:{step}"):
+            stats["overdue"] += 1
     db.commit()
     return stats
 

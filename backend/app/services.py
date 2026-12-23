@@ -59,6 +59,12 @@ def score(income: int, monthly: int, total: int, limit: int) -> tuple[int, str, 
     return pts, "rejected", f"Нагрузка {ratio:.0%} от дохода слишком высокая"
 
 
+def penalty(amount: int, due: date, today: date) -> int:
+    """Неустойка по договору: 0,1% от просроченного платежа за каждый день, но не больше 10% платежа."""
+    days = (today - due).days
+    return 0 if days <= 0 else min((amount * days + 500) // 1000, (amount * 10 + 50) // 100)
+
+
 def build_schedule(start: date, months: int, total: int, down: int) -> list[dict]:
     financed = round(total - down)
     base = round(financed / months)  # matches the displayed monthly payment

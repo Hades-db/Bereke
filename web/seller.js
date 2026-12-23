@@ -13,9 +13,11 @@ const pct = (x) => (Math.round(x * 10) / 10).toString().replace('.', ',') + '%';
 const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const n1 = n % 10; return n > 10 && n < 20 ? c : n1 > 1 && n1 < 5 ? b : n1 === 1 ? a : c; };
 const dt = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 const day = (iso) => { const d = new Date(iso.length === 10 ? iso + 'T00:00' : iso); return `${d.getDate()} ${['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'][d.getMonth()]}`; };
-const STATUS = { pending: 'Магазин на проверке. Товары появятся у покупателей после одобрения заявки.', blocked: 'Магазин приостановлен, товары не видны покупателям. Свяжитесь с менеджером: +996 312 000 000.' };
+const STATUS = { pending: 'Магазин на проверке. Товары появятся у покупателей после одобрения заявки.', blocked: 'Магазин приостановлен: товары не видны покупателям, выдавать заказы нельзя. Свяжитесь с менеджером: +996 312 000 000.' };
 const ROLE = { owner: 'Владелец', manager: 'Менеджер', cashier: 'Кассир' };
 const ROLE_NOTE = { manager: 'Заказы, возвраты, товары и статистика. Не видит выплаты и сотрудников.', cashier: 'Только выдача заказов. Не видит товары, продажи и деньги.' };
+/* исправные изделия из драгметаллов и технику с гарантией по закону не возвращают (как NO_RETURN на сервере) */
+const NO_RETURN = ['jewelry', 'gold', 'phones', 'laptops', 'tablets', 'tv', 'audio', 'watches', 'appliances', 'gaming'];
 const REASONS = { defect: 'Брак или неисправность', unsuitable: 'Не подошёл', other: 'Другая причина' };
 const PAGES = [['home', 'Главная', 'chart', 'stats'], ['orders', 'Заказы', 'bag', 'orders'], ['catalog', 'Каталог', 'grid', 'catalog'], ['payouts', 'Выплаты', 'wallet', 'payouts'], ['staff', 'Сотрудники', 'user', 'staff'], ['shop', 'Магазин', 'store', 'shop']];
 const can = (p) => S.me && S.me.perms.includes(p);
@@ -182,10 +184,11 @@ function orderView() {
 /* ---------- возврат и обмен ---------- */
 const openRet = (id) => openM('ret', { id, kind: 'return', reason: 'defect', note: '', serial: '' });
 function retView() {
-  const m = S.m, x = S.all.find((o) => o.id === m.id), late = Date.now() - Date.parse(x.handed_at) > 14 * 864e5, ex = m.kind === 'exchange';
+  const m = S.m, x = S.all.find((o) => o.id === m.id), late = Date.now() - Date.parse(x.handed_at) > 14 * 864e5, ex = m.kind === 'exchange', noRet = NO_RETURN.includes(x.category);
   return `<h2>Возврат или обмен</h2><div class="sub">${esc(x.device)}, ${esc(x.color)} · ${esc(x.buyer)}</div>
     <div class="seg j-seg" style="margin:14px 0">${[['return', 'Возврат'], ['exchange', 'Обмен на такой же']].map(([k, l]) => `<button class="${m.kind === k ? 'on' : ''}" onclick="S.m.kind='${k}';modal()">${l}</button>`).join('')}</div>
-    ${field('Причина', `<select class="input" onchange="S.m.reason=this.value;modal()">${Object.entries(REASONS).map(([k, l]) => `<option value="${k}" ${m.reason === k ? 'selected' : ''} ${k === 'unsuitable' && late ? 'disabled' : ''}>${l}${k === 'unsuitable' && late ? ' (прошло больше 14 дней)' : ''}</option>`).join('')}</select>`)}
+    ${field('Причина', `<select class="input" onchange="S.m.reason=this.value;modal()">${Object.entries(REASONS).filter(([k]) => k !== 'unsuitable' || !noRet).map(([k, l]) => `<option value="${k}" ${m.reason === k ? 'selected' : ''} ${k === 'unsuitable' && late ? 'disabled' : ''}>${l}${k === 'unsuitable' && late ? ' (прошло больше 14 дней)' : ''}</option>`).join('')}</select>`)}
+    ${noRet ? '<p class="o-note" style="margin:-4px 0 12px">Исправный товар этой категории по закону не возвращают. Если вы сами согласны его принять, выберите «Другая причина».</p>' : ''}
     ${field(m.reason === 'other' ? 'Опишите причину' : 'Комментарий, по желанию', `<input class="input" id="rnote" maxlength="300" value="${esc(m.note)}" oninput="S.m.note=this.value">`)}
     ${ex ? field(x.category === 'phones' ? 'IMEI нового телефона' : 'Номер нового товара', `<input class="input num" id="rserial" value="${esc(m.serial)}" oninput="S.m.serial=this.value" ${x.category === 'phones' ? 'inputmode="numeric" maxlength="20" placeholder="15 цифр"' : ''}>`) : ''}
     <div class="s-info">${ex ? 'График платежей не изменится. В договор запишется номер нового товара.' : `Рассрочка закроется.${x.down ? ` Верните покупателю первый взнос <b>${som(x.down)}</b> из кассы.` : ''} Внесённые платежи вернёт кредитор.`} Покупатель подтверждает кодом из SMS в своём приложении.</div>
@@ -202,7 +205,7 @@ function giveView() {
   const w = S.orders.awaiting;
   return `<h2>Какой заказ выдаём?</h2>${w.length ? w.map((x) => `<button class="s-row" onclick="startHo(${x.id})"><span class="sr-m"><b>${esc(x.buyer)}</b><small>${esc(x.device)}, ${esc(x.color)}</small></span>${I('right', 16, 2)}</button>`).join('') : '<div class="o-empty">Сейчас нет заказов к выдаче. Заказ появится, когда покупатель подпишет договор.</div>'}`;
 }
-function startHo(id) { openM('ho', { order: S.orders.awaiting.find((o) => o.id === id), step: 'imei', imei: '', photo: null }); setTimeout(() => $('hoImei') && $('hoImei').focus(), 50); }
+function startHo(id) { if (S.me.status === 'blocked') return toast(STATUS.blocked, true); openM('ho', { order: S.orders.awaiting.find((o) => o.id === id), step: 'imei', imei: '', photo: null }); setTimeout(() => $('hoImei') && $('hoImei').focus(), 50); }
 function hoView() {
   const h = S.m, x = h.order, phone = x.category === 'phones';
   let body = '';
@@ -215,9 +218,9 @@ function hoView() {
     body = `<h2>Покажите QR покупателю</h2><div class="sub">${esc(x.buyer)} сканирует его кнопкой в центре меню приложения Bereke</div>
     <div class="ho-qr ${exp ? 'expired' : ''}">${qrSvg(h.qr.payload)}${exp ? '<div class="ho-exp">QR устарел</div>' : ''}</div>
     <div class="ho-code">Код для ручного ввода: <b class="num">${h.qr.code.slice(0, 3)} ${h.qr.code.slice(3)}</b></div>
-    <div class="ho-st ${h.status}">${exp ? 'Время вышло — покажите новый QR' : h.status === 'scanned' ? `${I('check', 14, 2.4)}Покупатель отсканировал — подписывает акт` : `Ждём сканирования · <span class="num">${Math.floor(h.left / 60)}:${String(h.left % 60).padStart(2, '0')}</span>`}</div>
+    <div class="ho-st ${h.status}">${exp ? 'Время вышло — покажите новый QR' : h.status === 'scanned' ? `${I('check', 14, 2.4)}Покупатель проверяет товар и подписывает акт <span class="num">${Math.floor(h.left / 60)}:${String(h.left % 60).padStart(2, '0')}</span>` : `Ждём сканирования · <span class="num">${Math.floor(h.left / 60)}:${String(h.left % 60).padStart(2, '0')}</span>`}</div>
     ${exp ? `<button class="btn btn-primary" style="width:100%;height:46px" onclick="hoQr()">Показать новый QR</button>` : ''}
-    <div class="o-note">${x.category === 'phones' ? 'IMEI' : 'Серийный номер'} ${esc(h.qr.imei)} будет указан в акте. QR одноразовый и действует 3 минуты — его нельзя переслать или использовать повторно.</div>`; }
+    <div class="o-note">${x.category === 'phones' ? 'IMEI' : 'Серийный номер'} ${esc(h.qr.imei)} будет указан в акте. QR одноразовый и действует 3 минуты. После сканирования у покупателя 15 минут, чтобы проверить товар и подписать акт.</div>`; }
   else body = `<div class="ho-done">${I('check', 40, 2.4)}</div><h2 style="text-align:center">Товар выдан</h2><div class="sub" style="text-align:center">${esc(x.buyer)} подписал(а) акт приёма-передачи по договору ${esc(x.number)}. Рассрочка активна, оплату за товар перечислит ${esc(x.lender || 'кредитор')}.</div>
     <button class="btn btn-primary" style="width:100%;height:46px;margin-top:16px" onclick="closeM()">Готово</button>`;
   return body;
@@ -233,7 +236,7 @@ async function hoQr() {
     hoTimer = setInterval(async () => {
       if (!S.m || S.m.type !== 'ho' || S.m.step !== 'qr') return clearInterval(hoTimer);
       S.m.left = Math.max(0, Math.round((S.m.until - Date.now()) / 1000));
-      if (++n % 2 === 0) { try { const st = await API.get(`/seller/handovers/${qr.id}`); S.m.status = st.status; if (st.status === 'confirmed') { clearInterval(hoTimer); S.m.step = 'done'; } } catch { /* сеть */ } }
+      if (++n % 2 === 0 || !S.m.left) { try { const st = await API.get(`/seller/handovers/${qr.id}`); S.m.status = st.status; if (['pending', 'scanned'].includes(st.status)) S.m.left = st.left, S.m.until = Date.now() + st.left * 1000; if (st.status === 'confirmed') { clearInterval(hoTimer); S.m.step = 'done'; } } catch { /* сеть */ } }
       if (S.m.left <= 0 && S.m.status !== 'scanned') clearInterval(hoTimer);
       modal();
     }, 1000);
@@ -243,7 +246,7 @@ function priceTag(id) {
   const p = S.products.find((x) => x.id === id), w = window.open('', '_blank', 'width=420,height=560');
   if (!w) return toast('Разрешите всплывающие окна для печати ценника', true);
   w.document.write(`<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Ценник ${esc(p.brand)} ${esc(p.name)}</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:24px;color:#15171A}svg{width:220px;height:220px}h1{font-size:20px;margin:10px 0 4px}p{margin:2px 0;color:#555}.m{font-size:22px;font-weight:800;color:#12704C;margin-top:8px}</style></head>
-    <body>${qrSvg('bereke:p:' + p.id)}<h1>${esc(p.brand)} ${esc(p.name)}</h1><p>${som(p.price)}</p><div class="m">от ${som(p.price / 12)}/мес</div><p>Отсканируйте в приложении Bereke — рассрочка онлайн</p><p style="font-size:12px;margin-top:10px">${esc(S.me.name)}</p><script>setTimeout(()=>print(),300)<\/script></body></html>`);
+    <body>${qrSvg('bereke:p:' + p.id)}<h1>${esc(p.brand)} ${esc(p.name)}</h1><p>${som(p.price)}</p>${p.monthly_from ? `<div class="m">от ${som(p.monthly_from)}/мес</div><p style="font-size:12px">на 12 месяцев, с переплатой. Точный платёж назовёт банк</p>` : ''}<p>Отсканируйте в приложении Bereke — рассрочка онлайн</p><p style="font-size:12px;margin-top:10px">${esc(S.me.name)}</p><script>setTimeout(()=>print(),300)<\/script></body></html>`);
   w.document.close();
 }
 

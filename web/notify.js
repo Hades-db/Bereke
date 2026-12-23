@@ -100,7 +100,7 @@ function reminderCard() {
   const next = S.installments.filter((i) => i.status === 'Активна' && i.next_date).sort((a, b) => a.next_date.localeCompare(b.next_date))[0];
   if (!next) return '';
   const d = daysTo(next.next_date);
-  const [cls, ic, title, sub] = d < 0 ? ['late', 'info', `Просрочка ${-d} ${dayWord(d)}`, `Оплатите ${fmt(next.next_amount)} сейчас — неустойка 0,1% в день`]
+  const [cls, ic, title, sub] = d < 0 ? ['late', 'info', `Просрочка ${-d} ${dayWord(d)}`, `Оплатите ${fmt(next.next_amount)}${next.next_penalty ? `, в т.ч. неустойка ${fmt(next.next_penalty)}` : ''}`]
     : d === 0 ? ['today', 'clock', 'Сегодня день платежа', next.auto_pay ? `Спишем ${fmt(next.next_amount)} с карты ${S.me.card}` : `Оплатите ${fmt(next.next_amount)} до 23:59`]
     : d <= 3 ? ['soon', 'calendar', `Платёж через ${d} ${dayWord(d)}`, `${fmt(next.next_amount)} · ${dLong(next.next_date)}${next.auto_pay ? ' · автосписание' : ''}`]
     : ['', 'calendar', `Ближайший платёж · ${dLong(next.next_date)}`, ''];

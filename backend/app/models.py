@@ -9,6 +9,7 @@ def utcnow():
 
 
 now = utcnow
+DEFAULT_LIMIT = 150000  # лимит рассрочки нового покупателя, сом
 
 
 class User(Base):
@@ -17,7 +18,7 @@ class User(Base):
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(120), default="")
     role: Mapped[str] = mapped_column(String(10), default="client")  # client | seller (только кабинет магазина)
-    credit_limit: Mapped[int] = mapped_column(Integer, default=150000)
+    credit_limit: Mapped[int] = mapped_column(Integer, default=DEFAULT_LIMIT)
     kyc_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     kyc_selfie: Mapped[str | None] = mapped_column(String(255), nullable=True)
     kyc_id_back: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -35,7 +36,7 @@ class User(Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     notify_settings: Mapped[dict] = mapped_column(JSON, default=dict)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # заблокирован владельцем: вход запрещён
+    blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # новые покупки и кабинет магазина закрыты; войти и платить по договорам можно
     demo: Mapped[bool] = mapped_column(Boolean, default=False)  # запись из демо-истории (web/demo-history.json)
     # доступ в кабинет магазина даёт seller_id, а не role: сотрудник магазина может одновременно быть покупателем с тем же номером
     seller_id: Mapped[int | None] = mapped_column(ForeignKey("sellers.id"), nullable=True)
@@ -60,6 +61,7 @@ class Otp(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 class Seller(Base):
@@ -183,6 +185,7 @@ class Payment(Base):
     due_date: Mapped[date] = mapped_column(Date)
     amount: Mapped[int] = mapped_column(Integer)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    penalty: Mapped[int] = mapped_column(Integer, default=0)  # уплаченная неустойка; у неоплаченного платежа считается на сегодня
     installment: Mapped[Installment] = relationship(back_populates="payments")
 
 

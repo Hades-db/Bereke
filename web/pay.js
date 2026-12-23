@@ -31,10 +31,11 @@ async function loadPayData() {
 }
 const instById = (id) => S.installments.find((i) => i.id === id);
 const unpaidOf = (i) => i.schedule.filter((p) => !p.paid);
+const dueSum = (list) => list.reduce((s, x) => s + x.amount + (x.penalty || 0), 0), fineSum = (list) => list.reduce((s, x) => s + (x.penalty || 0), 0);
 function payAmount(p) {
   const i = instById(p.instId), un = unpaidOf(i);
   const pays = p.mode === 'full' ? un : p.mode === 'count' ? un.slice(0, p.count) : un.slice(0, 1);
-  return { pays, sum: pays.reduce((s, x) => s + x.amount, 0) };
+  return { pays, sum: dueSum(pays), fine: fineSum(pays) };
 }
 
 /* ---------- маршрут оплаты ---------- */
@@ -59,21 +60,21 @@ function payAmountView() {
   const p = S.pay, i = instById(p.instId), un = unpaidOf(i), next = un[0];
   if (!next) { S.pay = null; return scheduleView(); }
   p.count = Math.min(Math.max(2, p.count), Math.max(2, un.length - 1));
-  const { sum } = payAmount(p);
+  const { sum, fine } = payAmount(p);
   const opt = (mode, title, sub, amount, extra = '') => `<div class="pay-opt ${p.mode === mode ? 'on' : ''}" role="button" tabindex="0" onclick="S.pay.mode='${mode}';render()"><i class="radio"></i>
     <div class="grow"><div class="t">${title}</div><div class="s">${sub}</div>${extra}</div><b class="num">${fmt(amount)}</b></div>`;
-  const countSum = un.slice(0, p.count).reduce((s, x) => s + x.amount, 0);
+  const countSum = dueSum(un.slice(0, p.count));
   return `${navbar('Оплата', { sub: `Договор № ${i.number}` })}<div class="sec">
     <div class="sec-h" style="margin-top:0"><h3>Что оплатить</h3></div>
-    ${opt('next', 'Ближайший платёж', `Платёж ${next.number} из ${i.months_total} · ${dLong(next.due_date)}`, next.amount)}
+    ${opt('next', 'Ближайший платёж', `Платёж ${next.number} из ${i.months_total} · ${dLong(next.due_date)}`, dueSum([next]))}
     ${un.length > 2 ? opt('count', 'Несколько платежей', `Платежи ${next.number}–${next.number + p.count - 1} · график сдвинется`, countSum,
       `<div class="stepper" onclick="event.stopPropagation()"><button onclick="S.pay.mode='count';S.pay.count--;render()" ${p.count <= 2 ? 'disabled' : ''}>−</button><span class="num">${p.count}</span><button onclick="S.pay.mode='count';S.pay.count++;render()" ${p.count >= un.length - 1 ? 'disabled' : ''}>+</button></div>`) : ''}
-    ${un.length > 1 ? opt('full', 'Погасить полностью', `${un.length} ${plural(un.length, 'платёж', 'платежа', 'платежей')} · без комиссий и штрафов`, un.reduce((s, x) => s + x.amount, 0)) : ''}
+    ${un.length > 1 ? opt('full', 'Погасить полностью', `${un.length} ${plural(un.length, 'платёж', 'платежа', 'платежей')} · ${fineSum(un) ? 'с неустойкой за просрочку' : 'без комиссий и штрафов'}`, dueSum(un)) : ''}
     <div class="sec-h"><h3>Карта</h3><button onclick="go(()=>{S.pay.step='newcard';S.pay.nc=null})">+ Новая</button></div>
     <div class="list">${S.cards.map((c) => `<button class="li pay-card ${p.cardId === c.id ? 'on' : ''}" onclick="S.pay.cardId=${c.id};render()">${cardIcon(c)}
       <div class="grow"><div class="t">${esc(c.label)}</div><div class="s">${esc(c.bank || c.brand_name)} · до ${esc(c.exp)}${c.is_default ? ' · основная' : ''}</div></div><i class="radio"></i></button>`).join('')}
       <button class="li" onclick="go(()=>{S.pay.step='newcard';S.pay.nc=null})"><span class="card-mini add">${I('card', 16, 1.8)}</span><span class="grow t">Оплатить новой картой</span><span class="chev">${I('right', 16, 2)}</span></button></div>
-    <div class="card pay-sum"><div class="kv"><span class="k">К оплате</span><span class="v num" style="font-size:18px">${fmt(sum)}</span></div><div class="kv"><span class="k">Комиссия</span><span class="v green">0 сом</span></div></div>
+    <div class="card pay-sum"><div class="kv"><span class="k">К оплате</span><span class="v num" style="font-size:18px">${fmt(sum)}</span></div>${fine ? `<div class="kv"><span class="k">Из них неустойка</span><span class="v num">${fmt(fine)}</span></div>` : ''}<div class="kv"><span class="k">Комиссия</span><span class="v green">0 сом</span></div></div>
     <button class="btn btn-primary" ${p.cardId ? '' : 'disabled'} onclick="startCheckout()">${I('lock', 17, 2)}Оплатить ${fmt(sum)}</button>
     <div class="secure">${I('shield', 14, 2)}Защищено 3-D Secure · данные карты не хранятся в Bereke</div></div>`;
 }
@@ -177,7 +178,7 @@ const txTitle = (t) => (t.kind === 'autopay' ? 'Автосписание' : t.ki
 function receiptRows(t) {
   const d = new Date(t.created_at);
   return [['Статус', t.status === 'success' ? 'Успешно' : 'Отклонено'], ['Операция', t.number], ['Дата и время', `${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`],
-    ['Получатель', 'ОсОО «Береке Финанс»'], ['Договор', t.contract], ['Назначение', txTitle(t)], ['Товар', t.device], ['Карта', t.card ? t.card.label : '—'], ['Комиссия', '0 сом'],
+    ['Получатель', 'ОсОО «Береке Финанс»'], ['Договор', t.contract], ['Назначение', txTitle(t)], ['Товар', t.device], ['Карта', t.card ? t.card.label : '—'], ...(t.penalty ? [['В т.ч. неустойка', fmt(t.penalty)]] : []), ['Комиссия', '0 сом'],
     ...(t.reason ? [['Причина', t.reason]] : [])];
 }
 const receiptCard = (t) => `<div class="receipt"><div class="rc-amount num">${fmt(t.amount)}</div>${receiptRows(t).map(([k, v]) => `<div class="kv"><span class="k">${k}</span><span class="v ${k === 'Статус' ? (t.status === 'success' ? 'green' : 'red') : ''}">${esc(v)}</span></div>`).join('')}
@@ -199,6 +200,7 @@ function failView() {
 }
 function openReceipt(txId) {
   const t = (S.txs || []).find((x) => x.id === txId); if (!t) return;
+  $('docTitle').textContent = 'Чек';
   $('docBody').innerHTML = receiptCard(t) + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><button class="btn btn-ghost" onclick="saveReceipt(S.txs.find((x)=>x.id===${txId}))">${I('upload', 17, 1.9)}Сохранить</button><button class="btn btn-ghost" onclick="shareReceipt(S.txs.find((x)=>x.id===${txId}))">${I('send', 17, 1.9)}Поделиться</button></div>`;
   document.querySelector('#docSheet h3').textContent = 'Чек об оплате'; openSheet('docSheet');
 }

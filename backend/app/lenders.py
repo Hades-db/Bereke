@@ -22,7 +22,18 @@ def lender_info(code: str | None) -> dict | None:
     return {"code": x[0], "name": x[1], "type": x[2], "color": x[3]} if x else None
 
 
-def offers(pin: str, tunduk: dict, price: int, down: int, months: int) -> list[dict]:
+def best_terms(amount: int, months: int) -> dict | None:
+    """Самые выгодные условия среди организаций для суммы и срока. От них считаются все «от … /мес» в каталоге и на ценниках,
+    чтобы не обещать платёж ниже того, что реально предложит банк. None — такую сумму не даёт никто."""
+    pct = min((x[4][months] for x in LENDERS if amount <= x[5]), default=None)
+    if pct is None:
+        return None
+    total = round(amount * (1 + pct / 100))
+    return {"monthly": round(total / months), "overpayment": total - amount}
+
+
+def offers(pin: str, tunduk: dict, price: int, down: int, months: int, load: int = 0) -> list[dict]:
+    """load — ежемесячные платежи по уже оформленным в Bereke рассрочкам: они входят в долговую нагрузку."""
     amount = price - down
     out = []
     for code, name, kind, color, markup, max_sum, max_ratio, need_hist, take_bad, min_emp, rnd in LENDERS:
@@ -36,7 +47,7 @@ def offers(pin: str, tunduk: dict, price: int, down: int, months: int) -> list[d
             reason = "Просрочки в кредитной истории"
         elif tunduk["credit"] == "none" and need_hist:
             reason = "Нужна кредитная история"
-        elif monthly / max(1, tunduk["income"]) > max_ratio:
+        elif (monthly + load) / max(1, tunduk["income"]) > max_ratio:
             reason = "Высокая нагрузка относительно дохода"
         elif tunduk["employed_months"] < min_emp:
             reason = f"Стаж на текущей работе меньше {min_emp} мес."

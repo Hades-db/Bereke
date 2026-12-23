@@ -2,7 +2,7 @@
 
 Порядок: покупатель выбирает кредитора и подписывает договор → статус «Ждёт получения» (72 часа, долга нет,
 деньги продавцу не перечисляются) → в магазине продавец вводит IMEI/серийный номер и показывает QR, живущий 3 минуты →
-покупатель сканирует QR, проверяет акт и подписывает его кодом из SMS → договор активен, график от даты выдачи.
+покупатель сканирует QR, проверяет акт и за 15 минут подписывает его кодом из SMS → договор активен, график от даты выдачи.
 Доказательства (время, геолокация с согласия, устройство, IP, IMEI, фото) хранятся вместе с SHA-256 акта.
 """
 import hashlib
@@ -23,20 +23,25 @@ from . import lenders as LND
 from . import services
 from . import stock
 from .db import get_db
-from .main import (current_user, application_out, installment_out, check_otp, create_otp, own_application, fmt_phone,
+from .main import (current_user, buyer, check_shop, OFFER_TTL, application_out, installment_out, check_otp, create_otp, own_application, fmt_phone,
                    DEV_MODE, UPLOAD_DIR)
 from .models import utcnow, User, Application, Installment, Payment, Handover, ReturnRequest, Seller
 from .seller import need, staff_name
 
 router = APIRouter(prefix="/api")
 QR_TTL = timedelta(minutes=3)
+ACT_MINUTES = 15  # после сканирования: спокойно проверить товар, прочитать акт и ввести код
 HANDOVER_WINDOW = timedelta(hours=72)
 QR_PREFIX = "BRK1:"
 
 
 def expire_awaiting(db: DB):
-    """Не выданные за 72 часа договоры отменяются: долга у покупателя нет, деньги продавцу не уходят."""
+    """Не выданные за 72 часа договоры отменяются: долга у покупателя нет, деньги продавцу не уходят.
+    Так же закрываются заявки, по которым покупатель за 3 дня не подписал договор."""
     now = utcnow()
+    for a in db.scalars(select(Application).where(Application.status.in_(("offers", "approved")), Application.created_at < now - OFFER_TTL, Application.demo == False)):  # noqa: E712
+        a.status = "canceled"
+        N.notify(db, a.user, "status", "Ответы банков истекли", f"Заявка {a.number} на {a.device} закрыта: предложения действуют 3 дня. Долга нет, можно отправить новую заявку.")
     for a in db.scalars(select(Application).where(Application.status == "awaiting", Application.handover_deadline < now)):
         a.status = "canceled"
         stock.release(a)
@@ -131,12 +136,14 @@ def find_handover(db: DB, user: User, body: ScanIn) -> Handover:
 
 
 @router.post("/handover/scan")
-def scan(body: ScanIn, user: User = Depends(current_user), db: DB = Depends(get_db)):
+def scan(body: ScanIn, user: User = Depends(buyer), db: DB = Depends(get_db)):
     h = find_handover(db, user, body)
-    h.status, h.scanned_at = "scanned", utcnow()
+    check_shop(h.application)
+    if h.status == "pending":  # повторное сканирование срок не продлевает
+        h.status, h.scanned_at, h.expires_at = "scanned", utcnow(), utcnow() + timedelta(minutes=ACT_MINUTES)
     h.act_text = act_text(h.application, h)
     db.commit()
-    code = create_otp(db, user.phone, f"act:{h.id}")
+    code = create_otp(db, user.phone, f"act:{h.id}", ACT_MINUTES)
     return act_out(h, {"phone": fmt_phone(user.phone), **({"dev_code": code} if DEV_MODE else {})})
 
 
@@ -153,14 +160,19 @@ class ConfirmActIn(BaseModel):
 
 
 @router.post("/handover/{hid}/confirm")
-def confirm(hid: int, body: ConfirmActIn, request: Request, user: User = Depends(current_user), db: DB = Depends(get_db)):
+def confirm(hid: int, body: ConfirmActIn, request: Request, user: User = Depends(buyer), db: DB = Depends(get_db)):
     h = db.get(Handover, hid)
     if not h:
         raise HTTPException(404, "Выдача не найдена")
     a = db.get(Application, h.application_id)
     if a.user_id != user.id:
         raise HTTPException(403, "Этот акт оформлен на другого покупателя")
-    if h.status != "scanned" or a.status != "awaiting":
+    if a.status != "awaiting":
+        raise HTTPException(400, "Товар по этому договору уже выдан или договор отменён")
+    check_shop(a)
+    if h.status == "expired" or h.expires_at < utcnow():
+        raise HTTPException(400, "Время на подпись акта вышло. Попросите продавца показать новый QR")
+    if h.status != "scanned":
         raise HTTPException(400, "Сначала отсканируйте QR продавца")
     if not body.agree:
         raise HTTPException(422, "Подтвердите, что товар получен и проверен")
@@ -244,6 +256,8 @@ def start_handover(app_id: int, body: HandoverIn, user: User = Depends(need("ord
         raise HTTPException(400, "Заказ уже выдан или отменён")
     if a.user_id == user.id:
         raise HTTPException(403, "Нельзя выдать товар самому себе — попросите другого сотрудника магазина")
+    if a.product.seller.status != "active":
+        raise HTTPException(403, "Магазин приостановлен, выдавать товар нельзя. Свяжитесь с менеджером: +996 312 000 000")
     imei = check_serial(a.product.category, body.imei)
     for old in db.scalars(select(Handover).where(Handover.application_id == a.id, Handover.status.in_(("pending", "scanned")))):
         old.status = "expired"
@@ -268,7 +282,7 @@ def own_handover(db: DB, user: User, hid: int) -> Handover:
 @router.get("/seller/handovers/{hid}")
 def handover_status(hid: int, user: User = Depends(need("orders")), db: DB = Depends(get_db)):
     h = own_handover(db, user, hid)
-    return {"id": h.id, "status": h.status, "imei": h.imei, "photo": bool(h.photo)}
+    return {"id": h.id, "status": h.status, "imei": h.imei, "photo": bool(h.photo), "left": max(0, round((h.expires_at - utcnow()).total_seconds()))}
 
 
 @router.post("/seller/handovers/{hid}/photo")

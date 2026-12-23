@@ -77,7 +77,7 @@ function scannerView() {
 function actView() {
   const r = S.act, a = r.application, p = S.products.find((x) => x.id === a.product_id), L = a.lender || { name: '—' };
   return `${navbar('Получение товара', { backBtn: false, right: `<button class="nbtn txt" onclick="go(()=>{S.act=null})">Отмена</button>` })}<div class="sec">
-    <div class="act-hero">${I('shield', 22, 1.8)}<div><b>QR продавца подтверждён</b><div class="s">Проверьте товар и подпишите акт. Рассрочка начнётся только после вашей подписи.</div></div></div>
+    <div class="act-hero">${I('shield', 22, 1.8)}<div><b>QR продавца подтверждён</b><div class="s">Проверьте товар и подпишите акт. Рассрочка начнётся только после вашей подписи. Время на проверку — до ${new Date(r.expires_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}.</div></div></div>
     <div class="card order"><div class="th">${p ? Art.render({ ...tinted(p, a.color), _v: a.storage }, 44, 'back', 42) : ''}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p ? title(p) : a.device)} ${esc(a.storage)}</div><div class="subtitle">${esc(a.color)} · договор ${esc(a.number)}</div></div></div>
     <div class="list kvlist">
@@ -110,15 +110,15 @@ function confirmAct() {
 
 /* ---------- договор подписан, ждём выдачи ---------- */
 function awaitingView(a) {
-  const p = S.products.find((x) => x.id === a.product_id), left = Math.max(0, Date.parse(a.handover_deadline) - Date.now()), h = Math.floor(left / 3600e3), m = Math.floor(left % 3600e3 / 60e3);
+  const shut = a.seller && a.seller.active === false, p = S.products.find((x) => x.id === a.product_id), left = Math.max(0, Date.parse(a.handover_deadline) - Date.now()), h = Math.floor(left / 3600e3), m = Math.floor(left % 3600e3 / 60e3);
   return `${navbar('Получение товара', { sub: a.number })}<div class="sec">
     <div class="await-hero"><div class="ic">${I('bag', 28, 1.8)}</div><h2>Договор подписан</h2><p>Заберите товар в магазине — рассрочка начнётся только после того, как вы его получите</p>
       <div class="timer num">${h} ч ${String(m).padStart(2, '0')} мин</div><div class="s">осталось, потом договор отменится сам</div></div>
     <div class="card order"><div class="th">${p ? Art.render({ ...tinted(p, a.color), _v: a.storage }, 44, 'back', 42) : ''}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p ? title(p) : a.device)} ${esc(a.storage)}</div><div class="subtitle">${esc(a.color)} · ${a.lender ? esc(a.lender.name) + ' · ' : ''}${fmt(a.monthly)}/мес</div></div></div>
     ${a.seller ? sellerBlock(a.seller) : ''}
-    <div class="steps-v"><div><b>1</b><span>Приходите в магазин${a.down_amount ? ` и внесите первый взнос ${fmt(a.down_amount)}` : ''}</span></div><div><b>2</b><span>Продавец проверит товар с вами и покажет QR-код</span></div><div><b>3</b><span>Нажмите «Сканер» в центре нижнего меню, отсканируйте QR и подпишите акт</span></div></div>
-    <button class="btn btn-primary" onclick="openScanner()">${I('qr', 20, 2)}Открыть сканер</button>
+    ${shut ? `<div class="tdk-note limit-note">${I('info', 18, 1.8)}<span><b>Магазин временно приостановлен.</b> Не вносите первый взнос. От покупки можно отказаться бесплатно, либо договор отменится сам, когда выйдет время.</span></div>` : `<div class="steps-v"><div><b>1</b><span>Приходите в магазин${a.down_amount ? ` и внесите первый взнос ${fmt(a.down_amount)}` : ''}</span></div><div><b>2</b><span>Продавец проверит товар с вами и покажет QR-код</span></div><div><b>3</b><span>Нажмите «Сканер» в центре нижнего меню, отсканируйте QR и подпишите акт</span></div></div>
+    <button class="btn btn-primary" onclick="openScanner()">${I('qr', 20, 2)}Открыть сканер</button>`}
     <button class="btn btn-ghost" style="margin-top:10px" onclick="cancelAwaiting()">Отказаться от покупки</button>
     <button class="btn btn-ghost" style="margin-top:10px" onclick="openOrders('active')">${I('bag', 18, 1.8)}Все мои заказы</button>
     <div class="secure">${I('shield', 14, 2)}Пока товар не выдан, долга нет и деньги продавцу не перечисляются</div></div>`;

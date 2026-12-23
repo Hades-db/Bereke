@@ -21,6 +21,9 @@ from .seller import need, staff_name
 router = APIRouter(prefix="/api")
 REASONS = {"defect": "Брак или неисправность", "unsuitable": "Не подошёл", "other": "Другая причина"}
 RETURN_DAYS, WARRANTY_DAYS = 14, 365  # «не подошёл» — 14 дней, брак — в течение гарантии
+# Исправные изделия из драгметаллов и сложную технику с гарантией по перечню Кабмина КР не возвращают и не меняют.
+# Сейчас это весь каталог; для новых категорий (одежда, мебель) причина «Не подошёл» снова станет доступна.
+NO_RETURN = {"jewelry", "gold", "phones", "laptops", "tablets", "tv", "audio", "watches", "appliances", "gaming"}
 
 
 class ReturnIn(BaseModel):
@@ -51,6 +54,8 @@ def create_return(app_id: int, body: ReturnIn, user: User = Depends(need("return
         raise HTTPException(400, "По этому заказу уже ждём подтверждения покупателя")
     if body.kind not in ("return", "exchange") or body.reason not in REASONS:
         raise HTTPException(422, "Выберите, что оформить, и причину")
+    if body.reason == "unsuitable" and a.product.category in NO_RETURN:
+        raise HTTPException(400, "Исправный товар этой категории по закону не возвращают и не меняют")
     days = RETURN_DAYS if body.reason == "unsuitable" else WARRANTY_DAYS
     if utcnow() - a.handed_at > timedelta(days=days):
         raise HTTPException(400, f"Срок для этой причины — {days} дней с выдачи, он прошёл")

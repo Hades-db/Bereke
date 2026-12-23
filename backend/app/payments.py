@@ -5,13 +5,14 @@
 """
 import re
 import secrets
-from datetime import date
+from datetime import date, datetime, time, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DB
 
 from .models import Card, Transaction, Installment, Payment, User, utcnow
 from . import notify as N
+from .services import penalty
 
 BRANDS = {"elcart": "Элкарт", "visa": "Visa", "mastercard": "Mastercard", "mir": "МИР", "unionpay": "UnionPay", "card": "Карта"}
 DECLINES = {"0002": "Недостаточно средств на карте", "0069": "Банк отклонил операцию"}
@@ -120,16 +121,19 @@ def receipt_number(tx: Transaction) -> str:
 
 def tx_out(tx: Transaction) -> dict:
     a = tx.installment.application
-    return {"id": tx.id, "number": receipt_number(tx), "kind": tx.kind, "status": tx.status, "reason": tx.reason, "amount": tx.amount,
+    base = sum(p.amount for p in tx.installment.payments if p.number in tx.payment_numbers)
+    return {"id": tx.id, "number": receipt_number(tx), "kind": tx.kind, "status": tx.status, "reason": tx.reason, "amount": tx.amount, "penalty": max(0, tx.amount - base),
             "created_at": tx.created_at.isoformat() + "Z", "card": card_out(tx.card) if tx.card else None, "contract": a.number,
             "device": a.device, "installment_id": tx.installment_id, "payments": tx.payment_numbers, "months_total": len(tx.installment.payments)}
 
 
-def settle(db: DB, user: User, inst: Installment, tx: Transaction, payments: list[Payment]):
-    """Проводит успешное списание: отмечает платежи, закрывает договор, отправляет уведомление."""
-    now = utcnow()
+def settle(db: DB, user: User, inst: Installment, tx: Transaction, payments: list[Payment], today: date | None = None):
+    """Проводит успешное списание: отмечает платежи, закрывает договор, отправляет уведомление.
+    Неустойка фиксируется на день, когда клиент увидел сумму к оплате, а не на день ответа банка."""
+    now, on = utcnow(), today or tx.created_at.replace(tzinfo=timezone.utc).astimezone().date()
     for p in payments:
-        p.paid_at = now
+        p.paid_at, p.penalty = now, penalty(p.amount, p.due_date, on)
+    fine = sum(p.penalty for p in payments)
     tx.status = "success"
     if all(p.paid_at for p in inst.payments):
         inst.status = "closed"
@@ -138,18 +142,23 @@ def settle(db: DB, user: User, inst: Installment, tx: Transaction, payments: lis
         return
     if inst.status == "closed":
         title = "Рассрочка погашена досрочно" if len(payments) > 1 else "Рассрочка полностью погашена"
-        N.notify(db, user, "closed", title, f"Оплачено {N.money(tx.amount)} с карты {card}. Договор {a.number} закрыт без комиссий и штрафов.", inst.id)
+        N.notify(db, user, "closed", title, f"Оплачено {N.money(tx.amount)} с карты {card}. Договор {a.number} закрыт" + (f", в сумме неустойка {N.money(fine)}." if fine else " без комиссий и штрафов."), inst.id)
     else:
         nn = next(p for p in inst.payments if not p.paid_at)
         what = f"{len(payments)} {N.plural_days(len(payments)).replace('день', 'платёж').replace('дня', 'платежа').replace('дней', 'платежей')}" if len(payments) > 1 else "Платёж"
         N.notify(db, user, "paid", "Платёж принят", f"{what} на {N.money(tx.amount)} с карты {card} · договор {a.number}. "
-                 f"Следующий — {N.money(nn.amount)} {N.day_long(nn.due_date)}. Осталось {N.money(left)}.", inst.id)
+                 f"Следующий — {N.money(N.owed(nn))} {N.day_long(nn.due_date)}. Осталось {N.money(left)}.", inst.id)
 
 
-def autopay_charge(db: DB, user: User, inst: Installment, pay: Payment) -> tuple[bool, Card | None, str]:
+def autopay_charge(db: DB, user: User, inst: Installment, pay: Payment, today: date) -> tuple[bool, Card | None, str]:
     card = default_card(db, user)
+    # одна попытка в день с той же карты: иначе каждый запуск задачи давал бы новый отказ в истории клиента
+    day = datetime.combine(date.today(), time()).astimezone(timezone.utc).replace(tzinfo=None)
+    for old in db.scalars(select(Transaction).where(Transaction.installment_id == inst.id, Transaction.kind == "autopay", Transaction.status == "declined", Transaction.created_at >= day)):
+        if old.payment_numbers == [pay.number] and old.card_id == (card.id if card else None):
+            return False, card, old.reason
     tx = Transaction(user_id=user.id, installment_id=inst.id, card_id=card.id if card else None, kind="autopay",
-                     amount=pay.amount, payment_numbers=[pay.number])
+                     amount=N.owed(pay, today), payment_numbers=[pay.number])
     db.add(tx)
     reason = decline_reason(card)
     if reason:
@@ -157,5 +166,5 @@ def autopay_charge(db: DB, user: User, inst: Installment, pay: Payment) -> tuple
         db.flush()
         return False, card, reason
     db.flush()
-    settle(db, user, inst, tx, [pay])
+    settle(db, user, inst, tx, [pay], today)
     return True, card, ""

@@ -4,6 +4,7 @@ import tempfile
 
 os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/t.db"
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp()
+os.environ["BEREKE_SMS_LIMIT"] = "1000"  # одни и те же номера входят во многих тестах; сам лимит проверяет test_sms_limit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -267,7 +268,7 @@ def test_notifications_and_reminders(client):
     assert client.post("/api/notifications/simulate", json={"scenario": "remind1"}, headers=h).json()["created"]["reminder"] == 0
     # просрочка (без автосписания) и автосписание в день платежа
     r = client.post("/api/notifications/simulate", json={"scenario": "overdue"}, headers=h).json()
-    assert r["created"]["overdue"] == 2  # 1 и 3 дня
+    assert r["created"]["overdue"] == 1  # одно сообщение, а не по одному на каждый порог
     r = client.post("/api/notifications/simulate", json={"scenario": "due"}, headers=h).json()
     assert r["created"]["autopay"] == 1
     assert client.get("/api/installments", headers=h).json()[0]["months_paid"] == 1
@@ -377,11 +378,11 @@ def test_handover_by_seller_qr(client):
     assert client.post("/api/handover/scan", json={"payload": qr["payload"]}, headers=h).status_code == 400  # повторно нельзя
     assert any(o["id"] == a["id"] and o["imei"] == IMEI for o in client.get("/api/seller/orders", headers=sh).json()["handed"])
     # отказ от покупки до выдачи и автоотмена через 72 часа
-    a2 = apply(client, h, months=6)
+    a2 = apply(client, h, months=6, down=50)  # полная сумма уже не помещается в лимит
     code = client.post(f"/api/applications/{a2['id']}/sign-code", headers=h).json()["dev_code"]
     a2 = client.post(f"/api/applications/{a2['id']}/sign", json={"code": code}, headers=h).json()
     assert client.post(f"/api/applications/{a2['id']}/cancel", headers=h).json()["status"] == "canceled"
-    a3 = apply(client, h, months=3)
+    a3 = apply(client, h, months=3, down=50)
     code = client.post(f"/api/applications/{a3['id']}/sign-code", headers=h).json()["dev_code"]
     client.post(f"/api/applications/{a3['id']}/sign", json={"code": code}, headers=h)
     from app.db import SessionLocal
@@ -522,7 +523,8 @@ def test_returns_and_payouts(client):
     assert next(x for x in client.get("/api/seller/orders/all", headers=h).json() if x["id"] == a["id"])["imei"] == "356938035643809"
     # возврат: рассрочка закрыта, платить нельзя, сумма не ждёт выплаты
     client.post(f"/api/installments/{inst['id']}/pay", headers=b)
-    r = client.post(url, json={"kind": "return", "reason": "unsuitable"}, headers=h).json()["return"]
+    assert "по закону" in client.post(url, json={"kind": "return", "reason": "unsuitable"}, headers=h).json()["detail"]
+    r = client.post(url, json={"kind": "return", "reason": "other", "note": "Продавец выдал не тот цвет"}, headers=h).json()["return"]
     assert r["down"] == a["down_amount"] and r["paid"] > 0
     code = client.post(f"/api/returns/{r['id']}/code", headers=b).json()["dev_code"]
     assert client.post(f"/api/returns/{r['id']}/confirm", json={"code": code}, headers=b).json()["status"] == "returned"
@@ -546,3 +548,160 @@ def test_returns_and_payouts(client):
     code = client.post(f"/api/returns/{r['id']}/code", headers=b).json()["dev_code"]
     client.post(f"/api/returns/{r['id']}/confirm", json={"code": code}, headers=b)
     assert next(x for x in client.get("/api/seller/payouts", headers=h).json()["pending"] if x["number"] == a["number"])["amount"] < 0
+
+
+def db_edit(fn):
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        fn(db)
+        db.commit()
+
+
+def restock():
+    """Предыдущие тесты раскупают iPhone 15: возвращаем остаток."""
+    from app.models import Product
+    db_edit(lambda db: setattr(db.query(Product).filter_by(name="iPhone 15").one(), "stocks", [50, 50, 50]))
+
+
+def test_honest_prices(client):
+    """«От … /мес» нигде не ниже лучшего ответа банка на тех же условиях."""
+    restock()
+    h = verified(client, "+996 700 600 001")
+    p = next(x for x in client.get("/api/products").json() if x["name"] == "iPhone 15")
+    for months in (3, 6, 12, 24):
+        c = client.post("/api/calc", json=dict(product_id=p["id"], storage=p["storages"][0], months=months, down_pct=20)).json()
+        ok = [o for o in apply(client, h, months=months, down=20, choose=False)["offers"] if o["status"] == "approved"]
+        assert ok and c["monthly"] <= min(o["monthly"] for o in ok) and c["overpayment"] <= min(o["overpayment"] for o in ok)
+    assert p["monthly_from"] == 6991 > p["price"] / 12
+    from app.lenders import best_terms
+    assert best_terms(450000, 12)["overpayment"] == 31500 and best_terms(600000, 12) is None  # крупную сумму даёт один банк или никто
+
+
+def test_credit_limit(client):
+    h = verified(client, "+996 700 600 002")
+    first, second = apply(client, h, down=0), apply(client, h, down=0)  # две заявки сразу, обе одобрены
+    for a, status in ((first, 200), (second, 400)):
+        r = client.post(f"/api/applications/{a['id']}/sign-code", headers=h)
+        assert r.status_code == status
+        if status == 200:
+            assert client.post(f"/api/applications/{a['id']}/sign", json={"code": r.json()["dev_code"]}, headers=h).json()["status"] == "awaiting"
+    assert "доступный лимит" in r.json()["detail"]
+    assert "доступный лимит" in apply(client, h, choose=False)["detail"]
+    assert apply(client, h, down=50, choose=False)["status"] == "offers"
+    staff = verified(client, "+996 555 100 121")  # менеджер магазина тоже покупатель: лимит появляется после идентификации
+    assert client.get("/api/me", headers=staff).json()["credit_limit"] == 150000
+    # платежи по действующим договорам входят в нагрузку
+    from app.lenders import offers
+    tk = {"income": 40000, "credit": "good", "employed_months": 40}
+    ok = lambda load: sum(o["status"] == "approved" for o in offers(GOOD_PIN, tk, 80000, 0, 12, load))
+    assert ok(0) > ok(12000) > ok(30000) == 0
+
+
+def test_penalty(client):
+    from datetime import date, timedelta
+    d = date(2026, 3, 1)
+    assert [services.penalty(10000, d, d + timedelta(days=n)) for n in (-5, 0, 1, 7, 100, 400)] == [0, 0, 10, 70, 1000, 1000]
+    from app.models import Installment
+    h = verified(client, "+996 700 600 003")
+    inst = sign(client, h, apply(client, h, months=6))
+
+    def shift(db):
+        i = db.get(Installment, inst["id"])
+        i.auto_pay = False
+        for p in i.payments:
+            p.due_date = date.today() + timedelta(days=30 * (p.number - 1) - 40)
+    db_edit(shift)
+    i = client.get("/api/installments", headers=h).json()[0]
+    f1, f2 = i["schedule"][0]["penalty"], i["schedule"][1]["penalty"]
+    assert f1 == (i["monthly"] * 40 + 500) // 1000 and f2 == (i["monthly"] * 10 + 500) // 1000 and i["penalty"] == f1 + f2 and i["schedule"][2]["penalty"] == 0
+    assert i["next_amount"] == i["monthly"] + f1 and i["remaining"] == inst["remaining"]
+    r = client.post(f"/api/installments/{inst['id']}/checkout", json={"mode": "next"}, headers=h).json()
+    assert r["tx"]["amount"] == i["monthly"] + f1 and r["tx"]["penalty"] == f1
+    i = client.post(f"/api/transactions/{r['tx']['id']}/confirm", json={"code": r["dev_code"]}, headers=h).json()["installment"]
+    assert i["schedule"][0] | {"due_date": ""} == {"number": 1, "due_date": "", "amount": i["monthly"], "paid": True, "penalty": f1} and i["penalty"] == f2
+    r = client.post(f"/api/installments/{inst['id']}/checkout", json={"mode": "full"}, headers=h).json()
+    assert r["tx"]["amount"] == i["remaining"] + f2
+    # отказ автосписания повторяется раз в день, а не при каждом открытии приложения
+    client.post("/api/cards", json={"number": "4000000000000002", "exp": "12/30", "cvv": "123", "make_default": True}, headers=h)
+    client.post(f"/api/installments/{inst['id']}/autopay", headers=h)
+    for _ in range(3):
+        feed = client.get("/api/notifications", headers=h).json()["items"]
+    assert sum(t["status"] == "declined" for t in client.get("/api/transactions", headers=h).json()) == 1
+    late = [n for n in feed if n["kind"] == "overdue"]
+    assert late and "неустойка" in late[0]["body"] and "на 10 дней" in late[0]["title"]
+
+
+def test_act_has_time(client):
+    """QR живёт 3 минуты, а после сканирования у покупателя 15 минут на проверку товара и подпись."""
+    from datetime import timedelta
+    from app.models import Handover
+    b, sh = verified(client, "+996 700 600 004"), login(client, "+996 555 100 101")
+    a = awaiting(client, b)
+
+    def start():
+        q = client.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": IMEI}, headers=sh).json()
+        return q, client.post("/api/handover/scan", json={"payload": q["payload"]}, headers=b).json()
+    older = lambda hid, m: db_edit(lambda db: setattr(db.get(Handover, hid), "expires_at", db.get(Handover, hid).expires_at - timedelta(minutes=m)))
+    q, act = start()
+    older(q["id"], 16)
+    r = client.post(f"/api/handover/{act['handover_id']}/confirm", json={"code": act["dev_code"], "agree": True}, headers=b)
+    assert r.status_code == 400 and "Время на подпись" in r.json()["detail"]
+    q, act = start()
+    older(q["id"], 10)  # прошло 10 минут — раньше акт уже не подписывался
+    st = client.get(f"/api/seller/handovers/{q['id']}", headers=sh).json()
+    assert st["status"] == "scanned" and 280 <= st["left"] <= 300
+    client.post("/api/handover/scan", json={"payload": q["payload"]}, headers=b)
+    assert client.get(f"/api/seller/handovers/{q['id']}", headers=sh).json()["left"] <= 300  # повторный скан срок не продлевает
+
+
+def test_blocking(client):
+    from app.models import User, Seller
+    b, sh = verified(client, "+996 700 600 005"), login(client, "+996 555 100 101")
+    inst = sign(client, b, apply(client, b, down=50))
+    a = awaiting(client, b, down=50)
+    draft = apply(client, b, months=3, down=50)
+    shop = lambda st: db_edit(lambda db: setattr(db.query(Seller).filter_by(name="Ай-Стор Бишкек").one(), "status", st))
+    q = client.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": IMEI}, headers=sh).json()
+    act = client.post("/api/handover/scan", json={"payload": q["payload"]}, headers=b).json()
+    shop("blocked")
+    try:
+        assert client.post(f"/api/seller/orders/{a['id']}/handover", json={"imei": IMEI}, headers=sh).status_code == 403
+        assert client.post("/api/handover/scan", json={"payload": q["payload"]}, headers=b).status_code == 403
+        assert client.post(f"/api/handover/{act['handover_id']}/confirm", json={"code": act["dev_code"], "agree": True}, headers=b).status_code == 403
+        assert client.post(f"/api/applications/{draft['id']}/sign-code", headers=b).status_code == 403
+        x = next(x for x in client.get("/api/applications", headers=b).json() if x["id"] == a["id"])
+        assert x["status"] == "awaiting" and x["seller"]["active"] is False
+    finally:
+        shop("active")
+    # заблокированный покупатель входит и платит, но не покупает; кабинет магазина заблокированному сотруднику закрыт
+    db_edit(lambda db: [setattr(db.query(User).filter_by(phone=p).one(), "blocked", True) for p in ("+996700600005", "+996555100131")])
+    b, cash = login(client, "+996 700 600 005"), login(client, "+996 555 100 131")
+    assert client.get("/api/me", headers=b).json()["blocked"] and "detail" in apply(client, b, choose=False)
+    assert client.post(f"/api/handover/{act['handover_id']}/confirm", json={"code": act["dev_code"], "agree": True}, headers=b).status_code == 403
+    assert client.post(f"/api/installments/{inst['id']}/pay", headers=b).json()["months_paid"] == 1
+    assert "заблокирован" in client.get("/api/seller/me", headers=cash).json()["detail"]
+    db_edit(lambda db: setattr(db.query(User).filter_by(phone="+996555100131").one(), "blocked", False))
+
+
+def test_offers_expire_and_identity_locked(client):
+    from datetime import timedelta
+    from app.models import Application
+    h = verified(client, "+996 700 600 006")
+    a = apply(client, h)
+    assert a["offers_until"].endswith("Z")
+    db_edit(lambda db: setattr(db.get(Application, a["id"]), "created_at", db.get(Application, a["id"]).created_at - timedelta(days=3, minutes=1)))
+    r = client.post(f"/api/applications/{a['id']}/sign-code", headers=h)
+    assert r.status_code == 400 and "истекли" in r.json()["detail"]
+    assert client.get("/api/applications", headers=h).json()[0]["status"] == "canceled"
+    me = client.get("/api/me", headers=h).json()
+    for body in ({"name": "Чужое Имя"}, {"passport": "ID7654321"}, {"pin": "22505199500483"}):
+        assert client.patch("/api/me", json=body, headers=h).status_code == 400
+    assert client.patch("/api/me", json={"name": me["name"], "passport": me["passport"], "address": "ул. Новая 5"}, headers=h).json()["address"] == "ул. Новая 5"
+
+
+def test_sms_limit(client, monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "SMS_LIMIT", 3)
+    codes = [client.post("/api/auth/request-otp", json={"phone": "+996700600007"}) for _ in range(4)]
+    assert [r.status_code for r in codes] == [200, 200, 200, 429] and "через 10 мин" in codes[3].json()["detail"]
+    assert client.post("/api/auth/request-otp", json={"phone": "+996700600008"}).status_code == 200  # другие номера не задеты
