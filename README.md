@@ -1,52 +1,54 @@
-<p align="center"><img src="banner.png" width="100%"></p>
+<p align="center"><img src="banner.png" alt="Bereke: smartphone installment platform" width="100%"></p>
 
 <div align="center">
-  
+
+**[Open the demo](https://hades-db.github.io/Bereke/)** · **[Seller dashboard](https://hades-db.github.io/Bereke/admin.html)**
+
+Demo login: `+996 777 123 456`, password `Bereke2026`
+
 # 🎯 About the Project
 
 </div>
 
-**bereke** eliminates complex paperwork and hidden fees when purchasing smartphones on installment plans:
-- **Customers** browse the smartphone catalog, customize installment terms (3, 6, 12, or 24 months) and down payments via an interactive slider, complete digital KYC verification (ID card/passport + selfie), and receive instant scoring decisions.
-- **Business (Admin Panel / CRM)** manages the smartphone catalog and installment limits, reviews applications (when manual moderation is required), and monitors sales analytics and portfolio health (NPL).
+**Bereke** lets people in Kyrgyzstan buy a smartphone in installments without paperwork or hidden fees:
+- **Customers** choose a phone, set the term (3, 6, 12 or 24 months) and the down payment, verify their identity (ID card and selfie), get a decision and sign with an SMS code. The payment schedule, reminders and early repayment are in the app.
+- **Shops** manage the catalog, prices and stock, hand over phones by QR code, handle returns and exchanges, and see their payouts and statistics. Owners, managers and cashiers have separate access.
+
+This is a working MVP. SMS, card payments and payouts are simulated for now.
 
 ---
 
 <div align="center">
-  
+
 # 🛠️ Tech Stack
 
 </div>
 
-| Layer | Technologies | Purpose |
+| Layer | Now | Next |
 | :--- | :--- | :--- |
-| **Mobile App** | Flutter (Dart), Riverpod, GoRouter | Cross-platform client app for iOS & Android |
-| **Admin / CRM** | React / Next.js | Web dashboard for moderation and analytics |
-| **Backend API** | Python 3.12+, FastAPI, Pydantic v2 | Business logic, scoring integration, schedule calculation |
-| **Database** | PostgreSQL 16, SQLAlchemy 2.0, Alembic | ACID-compliant storage for contracts, schedules, and transactions |
-| **Cache & Queue** | Redis, Celery / Taskiq | OTP codes, payment reminders, recurring billing tasks |
-| **Object Storage** | MinIO (S3) | Encrypted storage for KYC documents and product images |
-| **Integrations (KG)** | Nikita.kg / SMSPro.kg, PayBox / Elcard | SMS OTP verification and recurring card acquiring |
+| **Client app** | HTML, CSS, JavaScript, installable as a PWA | Flutter apps for iOS and Android |
+| **Seller dashboard** | HTML, CSS, JavaScript | Next.js |
+| **Backend API** | Python, FastAPI, SQLAlchemy 2.0 | Celery and Redis for reminders |
+| **Data** | SQLite, local file storage | PostgreSQL with Alembic, encrypted S3 storage (MinIO) |
+| **Integrations** | Simulated | SMS (Nikita.kg, SMSPro.kg), cards (PayBox, Elcard) |
 
 ---
 
 <div align="center">
-  
-## 📁 Planned Repository Structure
+
+## 📁 Repository Structure
 
 </div>
 
 ```text
 bereke/
-├── mobile/          # Flutter mobile application (iOS / Android)
-├── backend/         # FastAPI backend and REST API
-├── admin/           # Admin panel / CRM web interface
-├── docs/            # Technical specifications, DB schemas, and API docs
-├── .gitignore       # Git ignore rules
+├── backend/         # FastAPI backend, business logic and tests
+├── web/             # Client app (index.html) and seller dashboard (admin.html)
+├── prototype/       # First clickable prototypes
+├── banner.png
 ├── LICENSE          # Proprietary license (All Rights Reserved)
-└── README.md        # Project documentation
+└── README.md
 ```
-
 
 ---
 
