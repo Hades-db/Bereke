@@ -2,10 +2,6 @@
 
 <div align="center">
 
-**[Open the demo](https://hades-db.github.io/Bereke/)** · **[Seller dashboard](https://hades-db.github.io/Bereke/admin.html)**
-
-Demo login: `+996 777 123 456`, password `Bereke2026`
-
 # 🎯 About the Project
 
 </div>
