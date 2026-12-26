@@ -1,4 +1,4 @@
-<p align="center"><img src="banner.png" alt="Bereke: smartphone installment platform" width="100%"></p>
+<p align="center"><img src="banner.svg" alt="Bereke: smartphone installment platform" width="100%"></p>
 
 <div align="center">
 
@@ -41,7 +41,7 @@ bereke/
 ├── backend/         # FastAPI backend, business logic and tests
 ├── web/             # Client app (index.html) and seller dashboard (admin.html)
 ├── prototype/       # First clickable prototypes
-├── banner.png
+├── banner.svg
 ├── LICENSE          # Proprietary license (All Rights Reserved)
 └── README.md
 ```
